@@ -1,8 +1,9 @@
 // Fuel Log service worker: app shell works offline. Food APIs always go to the network.
-const VERSION = 'fuel-log-v2';
+const VERSION = 'fuel-log-v3';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/core.js', 'js/seed.js', 'js/api.js',
+  'js/scanner.js', 'js/sync.js', 'vendor/zxing-wasm/zxing-reader.js', 'vendor/zxing-wasm/share.js', 'vendor/zxing-wasm/zxing_reader.wasm',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 self.addEventListener('install', e => {
@@ -27,10 +28,17 @@ self.addEventListener('fetch', e => {
       try { const r = await fetch(e.request); if (r.ok) cache.put('index.html', r.clone()); return r; }
       catch { return (await cache.match('index.html')) || (await cache.match('./')); }
     }
+    // Scanner library/wasm: cache first (immutable for a release). Other files: network first so updates arrive together.
+    const cacheFirst = url.pathname.includes('/vendor/');
     const hit = await cache.match(e.request, { ignoreSearch: true });
-    if (hit) return hit;
-    const r = await fetch(e.request);
-    if (r.ok) cache.put(e.request, r.clone());
-    return r;
+    if (cacheFirst && hit) return hit;
+    try {
+      const r = await fetch(e.request);
+      if (r.ok) cache.put(e.request, r.clone());
+      return r;
+    } catch (err) {
+      if (hit) return hit;
+      throw err;
+    }
   })());
 });

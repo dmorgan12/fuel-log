@@ -1,0 +1,2 @@
+tests/fixtures/*.png binary
+vendor/** linguist-vendored

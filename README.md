@@ -75,7 +75,42 @@ link = "https://dmorgan12.github.io/fuel-log/#add=" + base64.urlsafe_b64encode(
     json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
 ```
 
+**Paste assistant link** reads the clipboard when tapped and finds a Fuel Log link anywhere in the copied text, or in a copied hyperlink. If there isn't one, it opens the Import day box.
+
 **iPhone note**: iOS keeps a home-screen web app's storage separate from Safari. A link tapped in a chat opens in Safari. If the user logs in the home-screen app, they tap **Copy for app** on the confirm screen, then **Paste assistant link** in the app. The same JSON can also be pasted with **Import day**.
+
+## Barcode scanner
+
+**Add food → Scan barcode** opens the rear camera. Browsers with the native `BarcodeDetector` API (Android Chrome and others) use it first. Everywhere else, including iPhone Safari and the iPhone home-screen app, the app loads a bundled copy of [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (ZXing-C++, MIT) from `vendor/zxing-wasm/`. It is downloaded only when the scanner opens, and never from a CDN. A flashlight button appears if the camera supports torch. EAN-13, UPC-A, UPC-E and EAN-8 are read. The camera stops when a code is read, when you cancel or close the sheet, or when the app goes to the background. Typing the barcode number always works.
+
+## Assistant sync (automatic bot logging)
+
+Besides quick-add links, assistants can write to a **private (secret) GitHub gist** that the app reads. Payloads appear in the diary on their own when the app is opened or comes back to the foreground, or when you tap **Sync**.
+
+- Inbox: a secret gist owned by `dmorgan12` with one file, `fuel-inbox.json`:
+  ```json
+  { "version": 1, "payloads": [
+    { "createdAt": "2026-12-08T20:00:00.000Z", "id": "bot-20261208-abc123", "date": "2026-12-08", "meal": "lunch",
+      "items": [ { "name": "Grilled Nuggets, 12 ct", "servings": 1, "kcal": 200, "protein": 38, "carbs": 2, "fat": 4.5 } ] }
+  ] }
+  ```
+  Payloads use the same format as quick-add links. **Each payload needs a unique `id`.** The app skips any id it has already applied (the same list used for links), so nothing is added twice.
+- Setup: the phone saves the gist id from a one-time link `https://dmorgan12.github.io/fuel-log/#sync=<gist id>`, after a confirm. You can also see the status or turn sync off in **Settings → Assistant sync**. The gist id is not in this repo.
+- Reading: the app fetches `https://gist.githubusercontent.com/dmorgan12/<id>/raw/fuel-inbox.json` (CORS `*`, no token), and falls back to `https://api.github.com/gists/<id>` (unauthenticated, 60 requests/hour per IP). The phone never writes.
+- Synced entries get a small **auto** badge, and a toast says "Added from assistant".
+
+### Bot script
+
+`tools/fuel-add.sh` (Node) appends a payload to the inbox using the `gh` login on the box, and removes payloads older than 30 days.
+
+```
+tools/fuel-add.sh --date 2026-12-08 --meal lunch --items '[{"name":"Grilled Nuggets, 12 ct","brand":"Chick-fil-A","servings":1,"kcal":200,"protein":38,"carbs":2,"fat":4.5}]'
+tools/fuel-add.sh --json '{"date":"yesterday","meal":"dinner","items":[{"name":"Steak","kcal":600,"protein":60}]}'
+echo '{"date":"today","meal":"snacks","items":[{"name":"Cookie","kcal":92}]}' | tools/fuel-add.sh
+tools/fuel-add.sh --list        # show what's in the inbox
+tools/fuel-add.sh --dry-run ... # validate and print, don't write
+```
+Options: `--id <unique id>` (default random), `--gist <id>`. The gist id comes from `$FUEL_INBOX_GIST`, or from `gist_id=` in `/home/box/agent-data/fuel-log-sync.txt` (box only).
 
 ## Backup format
 
@@ -84,7 +119,9 @@ link = "https://dmorgan12.github.io/fuel-log/#add=" + base64.urlsafe_b64encode(
 ## Development
 
 ```
-npm test          # unit tests for macro math, dates, recipes, link encode/decode (node:test)
+npm test              # unit tests: macro math, dates, recipes, links, zxing decode of barcode images, sync (node:test)
+npm run scanner-smoke # headless camera scan with a fake camera (zxing + native), permission denial, cancel
+npm run sync-smoke    # end-to-end against the real inbox gist (backs it up and restores it)
 npm install       # installs playwright-core for the smoke test only
 npm run smoke     # headless Chrome end-to-end test (CHROME_PATH=/path/to/chrome); SKIP_NET=1 skips live API searches
 npm run serve     # http://localhost:8765/

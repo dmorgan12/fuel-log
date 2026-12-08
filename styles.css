@@ -167,3 +167,11 @@ pre { white-space: pre-wrap; word-break: break-all; background: var(--bg); paddi
 .datewrap { position: relative; display: inline-block; }
 .datewrap input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: pointer; }
 .datewrap input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.scanwrap { position: relative; }
+.scanwrap video.scan { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #000; }
+.scanline { position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: rgba(255,80,40,.85); box-shadow: 0 0 8px rgba(255,80,40,.8); pointer-events: none; }
+.torch { position: absolute; right: 10px; bottom: 10px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; font-size: 20px; }
+.torch.on { background: #ffd43b; color: #000; }
+.warntext { color: var(--warn); }
+.est.sync { color: var(--c); }
+.syncbar { display: flex; align-items: center; gap: 8px; }

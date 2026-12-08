@@ -1,6 +1,7 @@
 import * as C from './core.js';
 import { SEED_FOODS, SEED_RECIPES, SEED_VERSION } from './seed.js';
 import * as API from './api.js';
+import * as SYNC from './sync.js';
 
 const KEY = 'fuellog:v1';
 const WORKOUT_APP = 'https://dmorgan12.github.io/workout-app/';
@@ -116,8 +117,13 @@ $('#datePicker').addEventListener('click', e => { try { e.target.showPicker(); }
 $('#datePicker').addEventListener('change', e => { if (C.isDateKey(e.target.value)) setDate(e.target.value); });
 function syncPicker() { $('#datePicker').value = ui.date; }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && ui.followToday && ui.date !== C.dateKey()) { ui.date = C.dateKey(); render(); }
+  if (document.visibilityState === 'visible') {
+    if (ui.followToday && ui.date !== C.dateKey()) { ui.date = C.dateKey(); render(); }
+    syncInbox({ quiet: true });
+  } else stopScan();
 });
+window.addEventListener('pageshow', e => { if (e.persisted) syncInbox({ quiet: true }); });
+window.addEventListener('focus', () => syncInbox({ quiet: true }));
 
 // ---------- render ----------
 function render() {
@@ -201,11 +207,12 @@ function renderDiary() {
     const t = st.byMeal[m];
     html += `<div class="card"><div class="meal-h"><h3>${C.MEAL_LABELS[m]}</h3><span class="kc num">${items.length ? n0(t.kcal) : ''}</span><button class="icon-btn" data-act="mealMenu" data-meal="${m}" aria-label="${C.MEAL_LABELS[m]} options">⋯</button></div>
       ${items.length ? `<div class="tiny" style="margin-bottom:2px">${macrosMini(t)}</div>` : ''}
-      ${items.map(e => { const lt = C.lineTotals(e); return `<div class="entry" data-act="editEntry" data-id="${e.id}"><div class="grow"><div class="nm">${esc(e.name)}${estBadge(e)}</div><div class="sub">${esc([e.brand, servingLabel(e)].filter(Boolean).join(' · '))}</div></div><div class="right"><div class="kc num">${n0(lt.kcal)}</div>${macrosMini(lt)}</div></div>`; }).join('')}
+      ${items.map(e => { const lt = C.lineTotals(e); return `<div class="entry" data-act="editEntry" data-id="${e.id}"><div class="grow"><div class="nm">${esc(e.name)}${estBadge(e)}${e.synced ? '<span class="est sync" title="Added by an assistant">auto</span>' : ''}</div><div class="sub">${esc([e.brand, servingLabel(e)].filter(Boolean).join(' · '))}</div></div><div class="right"><div class="kc num">${n0(lt.kcal)}</div>${macrosMini(lt)}</div></div>`; }).join('')}
       <div class="addline"><button class="btn sm" data-act="addTo" data-meal="${m}">+ Add food</button><button class="btn sm ghost" data-act="quickAdd" data-meal="${m}">Quick add</button></div></div>`;
   }
   html += `<div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap">
     <button class="btn sm" data-act="copyDay">Copy yesterday's day</button>
+    ${S.settings.syncGistId ? '<button class="btn sm" data-act="syncNow">↻ Sync</button>' : ''}
     <button class="btn sm" data-act="pasteLink">Paste assistant link</button>
     <button class="btn sm" data-act="importDay">Import day</button>
     ${day.entries.length ? '<button class="btn sm" data-act="shareDay">Day as link</button>' : ''}</div>`;
@@ -500,6 +507,10 @@ function renderSettings() {
     <label class="switch"><span class="small">Add exercise calories back to my calorie goal</span><input type="checkbox" id="sEx" ${S.settings.addExercise ? 'checked' : ''}></label></div>
     <div class="card"><h3>USDA search key (optional)</h3><input type="text" id="sKey" placeholder="DEMO_KEY" value="${esc(S.settings.usdaKey || '')}" autocomplete="off">
     <div class="tiny muted" style="margin-top:6px">The shared demo key allows only a few searches per hour. A free personal key from fdc.nal.usda.gov removes that limit. It stays on this device.</div></div>
+    <div class="card"><h3>Assistant sync</h3>
+    <div class="small">${S.settings.syncGistId ? `On · inbox …${esc(S.settings.syncGistId.slice(-6))}` : 'Off. Open the setup link from your assistant to turn it on.'}</div>
+    <div class="tiny muted" id="syncStat" style="margin-top:4px">${esc(syncStatus.text)}</div>
+    ${S.settings.syncGistId ? '<div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" data-act="syncNow">Sync now</button><button class="btn sm danger" data-act="syncOff">Turn off</button></div>' : ''}</div>
     <button class="btn primary block" data-act="saveSettings">Save settings</button>
     <div class="card" style="margin-top:12px"><h3>Danger zone</h3><button class="btn danger sm" data-act="resetAll">Erase all data on this device</button></div>`;
   const upd = () => { const k = C.kcalFromMacros($('#gP').value, $('#gC').value, $('#gF').value); $('#gMacroK').textContent = `Your macro goals add up to about ${n0(k)} kcal.`; };
@@ -524,6 +535,17 @@ function renderBots() {
 
 // ---------- quick-add link confirm ----------
 function handleHash() {
+  const sy = location.hash.match(/^#sync=(.*)$/);
+  if (sy) {
+    history.replaceState(null, '', location.pathname + location.search);
+    const id = SYNC.parseGistRef(sy[1]);
+    if (!id) { openSheet(`<div class="sheet-h"><h2>Couldn't read that setup link</h2><button class="icon-btn" data-act="close">✕</button></div>`); return; }
+    openSheet(`<div class="sheet-h"><h2>Turn on assistant sync?</h2><button class="icon-btn" data-act="close">✕</button></div>
+      <p class="small">Food your assistants log will then appear here automatically when you open the app. The app only reads a private inbox; it never sends your diary anywhere.</p>
+      <p class="tiny muted">Inbox …${esc(id.slice(-6))}${S.settings.syncGistId && S.settings.syncGistId !== id ? ' (replaces the current one)' : ''}</p>
+      <div class="actions"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="confirmSync" data-id="${esc(id)}">Turn on</button></div>`);
+    return;
+  }
   const m = location.hash.match(/^#add=(.+)$/);
   if (!m) return;
   let payload, err = '';
@@ -551,28 +573,30 @@ function showPayloadConfirm(payload, title) {
 }
 
 // ---------- barcode ----------
-let scanStream = null, scanTimer = null;
-function stopScan() { clearInterval(scanTimer); scanTimer = null; if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; } }
+let scanner = null, scanSession = 0;
+function stopScan() { scanSession++; if (scanner) { scanner.stop(); scanner = null; } }
 async function openScan() {
-  const hasBD = 'BarcodeDetector' in window;
+  stopScan();
+  const session = scanSession;
   openSheet(`<div class="sheet-h"><h2>Scan barcode</h2><button class="icon-btn" data-act="close">✕</button></div>
-    ${hasBD ? '<video class="scan" id="scanVid" playsinline muted></video><div class="tiny muted" id="scanMsg" style="margin:6px 0">Point the camera at the barcode.</div>' : '<p class="small muted">This browser can\'t read barcodes from the camera (iPhone Safari doesn\'t support it yet). Type the numbers under the barcode instead.</p>'}
-    <form id="bcForm" class="row" style="margin-top:8px"><input type="text" inputmode="numeric" pattern="[0-9]*" id="bcIn" placeholder="Barcode number"><button class="btn primary" type="submit">Look up</button></form>`);
+    <div class="scanwrap"><video class="scan" id="scanVid" playsinline muted autoplay></video><div class="scanline"></div>
+      <button class="torch" id="torchBtn" data-act="torch" aria-label="Toggle flashlight" hidden>🔦</button></div>
+    <div class="tiny muted" id="scanMsg" style="margin:6px 0">Starting camera…</div>
+    <form id="bcForm" class="row" style="margin-top:8px"><input type="text" inputmode="numeric" pattern="[0-9]*" id="bcIn" placeholder="Or type the barcode number"><button class="btn primary" type="submit">Look up</button></form>`);
   $('#bcForm').addEventListener('submit', e => { e.preventDefault(); lookupCode($('#bcIn').value); });
-  if (!hasBD) return;
-  try {
-    const formats = (await BarcodeDetector.getSupportedFormats?.()) || [];
-    const want = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'].filter(f => !formats.length || formats.includes(f));
-    const det = new BarcodeDetector({ formats: want });
-    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-    const v = $('#scanVid'); if (!v) return stopScan();
-    v.srcObject = scanStream; await v.play();
-    scanTimer = setInterval(async () => {
-      try { const codes = await det.detect(v); if (codes.length) { const c = codes[0].rawValue; stopScan(); lookupCode(c); } } catch (_) {}
-    }, 250);
-  } catch (e) { const m = $('#scanMsg'); if (m) m.textContent = 'Camera unavailable. Type the barcode instead.'; }
+  const mod = await import('./scanner.js');
+  if (session !== scanSession || !sheet.open || !$('#scanVid')) return; // user cancelled while the scanner code loaded
+  const sc = new mod.Scanner({
+    video: $('#scanVid'),
+    onStatus: (msg, kind) => { const m = $('#scanMsg'); if (m) { m.textContent = msg; m.classList.toggle('warntext', kind === 'error'); } if (kind === 'ready') { const t = $('#torchBtn'); if (t) t.hidden = !sc.torchSupported(); } },
+    onDetect: (code) => { if (navigator.vibrate) try { navigator.vibrate(60); } catch (_) {} lookupCode(code); },
+  });
+  scanner = sc;
+  await sc.start();
+  if (session !== scanSession) sc.stop();
 }
 async function lookupCode(code) {
+  stopScan();
   const c = String(code || '').replace(/\D/g, '');
   if (!c) return;
   const local = allFoods().find(f => f.barcode === c);
@@ -698,14 +722,32 @@ const act = {
   },
   async pasteLink() {
     let text = '';
-    try { text = await navigator.clipboard.readText(); } catch (_) { return act.importDay(); }
+    const clip = navigator.clipboard;
+    // Prefer the HTML clipboard (a link copied from a chat may carry the URL only as a hyperlink).
+    if (clip?.read) {
+      try {
+        for (const item of await clip.read()) {
+          if (item.types.includes('text/html')) {
+            const html = await (await item.getType('text/html')).text();
+            const m = html.match(/href="([^"]*#add=[A-Za-z0-9_\-=]+)/);
+            if (m) { text = m[1].replace(/&amp;/g, '&'); break; }
+          }
+        }
+      } catch (_) {}
+    }
+    if (!text) { try { text = await clip.readText(); } catch (_) { return act.importDay(); } }
     if (!text.trim()) return toast('Clipboard is empty. Copy the link first.');
+    const found = text.match(/https?:\/\/[^\s"'<>]*#add=[A-Za-z0-9_\-=]+/) || text.match(/#add=[A-Za-z0-9_\-=]+/);
+    const candidate = found ? found[0] : text;
     try {
-      const raw = C.parsePayloadText(text);
+      const raw = C.parsePayloadText(candidate);
       const fill = g => ({ ...g, date: g.date ?? ui.date });
       const filled = Array.isArray(raw) ? raw.map(fill) : Array.isArray(raw.days) ? { ...raw, days: raw.days.map(fill) } : fill(raw);
-      showPayloadConfirm(C.normalizePayload(filled), 'Pasted from clipboard');
-    } catch (e) { toast(e.message || 'That is not a Fuel Log link'); }
+      const payload = C.normalizePayload(filled);
+      showPayloadConfirm(payload, (S.appliedLinks || []).includes(payload.id) ? 'Found on your clipboard (already added before)' : 'Found on your clipboard');
+    } catch (e) { openSheet(`<div class="sheet-h"><h2>Import day</h2><button class="icon-btn" data-act="close">✕</button></div>
+      <p class="small muted">No Fuel Log link found on the clipboard. Paste day JSON or a link here.</p>
+      <textarea id="impText" style="min-height:140px"></textarea><div class="actions"><button class="btn primary" data-act="previewImport">Preview</button></div>`); }
   },
   previewImport() {
     try {
@@ -765,6 +807,13 @@ const act = {
   copyWeek() { const monday = C.addDays(C.weekStart(C.dateKey()), 7 * ui.weekOffset); copyText(weekText(C.weekSummary(S, monday)), 'Summary copied'); },
   more(b) { ui.morePage = b.dataset.k || null; if (ui.morePage !== 'recipe') ui.pick = null; window.scrollTo(0, 0); renderMore(); },
   scan() { openScan(); },
+  async torch() {
+    if (!scanner) return;
+    const on = !scanner.torchOn;
+    const ok = await scanner.setTorch(on);
+    const b = $('#torchBtn'); if (b) b.classList.toggle('on', ok && on);
+    if (!ok) toast('Flashlight not available');
+  },
   newFood(b) { openFoodEditor(null, b?.dataset?.barcode); },
   editFood(b) { const f = S.foods[b.dataset.id]; if (!f) return; if (f.source === 'recipe') { closeSheet(); return act.openRecipe({ dataset: { id: f.recipeId } }); } openFoodEditor(f); },
   saveFood(b) {
@@ -844,6 +893,12 @@ const act = {
     else { snapshot(); mergeState(S, incoming); }
     seed(S); save(); applyTheme(); render(); toast(how === 'replace' ? 'Backup restored' : 'Backup merged', { label: 'Undo', fn: undo });
   },
+  confirmSync(b) {
+    S.settings.syncGistId = b.dataset.id; save(); closeSheet(); render();
+    toast('Assistant sync is on'); syncInbox({ quiet: true, force: true });
+  },
+  syncNow() { syncInbox({ force: true }); },
+  syncOff() { if (!confirm('Turn off assistant sync? Nothing already logged is removed.')) return; delete S.settings.syncGistId; save(); render(); toast('Assistant sync is off'); },
   copyPending() { copyText(pendingLink || '', 'Link copied. Now open the Home Screen app.'); },
   copyExample() {
     copyText(C.buildQuickAddUrl(baseUrl(), { date: C.dateKey(), meal: 'lunch', items: [{ name: 'Grilled Nuggets, 12 ct', brand: 'Chick-fil-A', serving: '12 ct', servings: 1, kcal: 200, protein: 38, carbs: 2, fat: 4.5 }] }), 'Example link copied');
@@ -871,7 +926,7 @@ function mergeState(dst, src) {
   for (const [k, r] of Object.entries(src.recipes)) if (!dst.recipes[k]) dst.recipes[k] = r;
   const have = new Set(dst.weights.map(w => w.date));
   dst.weights = C.sortWeights([...dst.weights, ...src.weights.filter(w => !have.has(w.date))]);
-  dst.appliedLinks = [...new Set([...(dst.appliedLinks || []), ...(src.appliedLinks || [])])].slice(-300);
+  dst.appliedLinks = [...new Set([...(dst.appliedLinks || []), ...(src.appliedLinks || [])])].slice(-3000);
 }
 function onAct(e) {
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
@@ -886,10 +941,43 @@ function applyTheme() {
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
 }
 
+// ---------- assistant inbox sync ----------
+let syncing = false, lastSync = 0;
+const syncStatus = { text: '', error: false };
+async function syncInbox({ quiet = false, force = false } = {}) {
+  const id = S.settings.syncGistId;
+  if (!id) { if (!quiet) toast('Assistant sync is off'); return; }
+  if (syncing || (!force && Date.now() - lastSync < 20000)) return;
+  syncing = true;
+  try {
+    const { text } = await SYNC.fetchInbox(id);
+    const res = SYNC.applyInbox(S, SYNC.parseInbox(text));
+    lastSync = Date.now();
+    syncStatus.error = false;
+    syncStatus.text = `Checked ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+    if (res.addedPayloads) {
+      save();
+      const d = res.dates.length === 1 ? res.dates[0] : null;
+      toast(`Added from assistant: ${res.addedItems} item${res.addedItems === 1 ? '' : 's'}${d && d !== ui.date ? ' on ' + C.friendlyDate(d) : ''}`,
+        d && d !== ui.date ? { label: 'Show', fn: () => { ui.tab = 'diary'; setDate(d); } } : undefined);
+      render();
+    } else {
+      if (!quiet) toast(res.invalid ? `Nothing new (${res.invalid} couldn't be read)` : 'Nothing new from assistants');
+      if (ui.tab === 'more') renderMore();
+    }
+  } catch (e) {
+    syncStatus.error = true;
+    syncStatus.text = navigator.onLine === false ? 'Offline' : (e.message || 'Sync failed');
+    if (!quiet) toast(syncStatus.text);
+    if (ui.tab === 'more') renderMore();
+  } finally { syncing = false; }
+}
+
 // ---------- boot ----------
 applyTheme();
 render();
 handleHash();
+syncInbox({ quiet: true, force: true });
 window.addEventListener('hashchange', handleHash);
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

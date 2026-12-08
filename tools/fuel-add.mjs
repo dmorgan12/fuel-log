@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+// Append a quick-add payload to Dylan's private Fuel Log assistant inbox (a secret gist).
+// The Fuel Log app reads the inbox on open/resume and adds new payloads automatically.
+//
+// Usage:
+//   node tools/fuel-add.mjs --date 2026-12-08 --meal lunch --items '[{"name":"...","kcal":200,"protein":38,"carbs":2,"fat":4.5}]'
+//   node tools/fuel-add.mjs --json '{"date":"yesterday","meal":"dinner","items":[...]}'
+//   echo '{...}' | node tools/fuel-add.mjs
+//   node tools/fuel-add.mjs --list          # show inbox
+//   node tools/fuel-add.mjs --dry-run ...   # print what would be sent, don't write
+// Options: --id <unique id> (default: random), --gist <id> (default: from $FUEL_INBOX_FILE or /home/box/agent-data/fuel-log-sync.txt)
+import { execFileSync } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import * as C from '../js/core.js';
+import * as SYNC from '../js/sync.js';
+
+const CONFIG = process.env.FUEL_INBOX_FILE || '/home/box/agent-data/fuel-log-sync.txt';
+const args = process.argv.slice(2);
+const opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
+const flag = (name) => args.includes(`--${name}`);
+
+function gistId() {
+  if (opt('gist')) return opt('gist');
+  if (process.env.FUEL_INBOX_GIST) return process.env.FUEL_INBOX_GIST;
+  if (existsSync(CONFIG)) {
+    const m = readFileSync(CONFIG, 'utf8').match(/gist_id\s*=\s*([0-9a-f]{20,40})/i);
+    if (m) return m[1];
+  }
+  throw new Error(`No inbox gist id. Pass --gist or put gist_id=<id> in ${CONFIG}`);
+}
+function gh(argv, input) {
+  return execFileSync('gh', argv, { input, encoding: 'utf8', maxBuffer: 20e6 });
+}
+function readInbox(id) {
+  const j = JSON.parse(gh(['api', `gists/${id}`]));
+  const f = j.files?.[SYNC.INBOX_FILE];
+  if (!f) return '{}';
+  if (f.truncated) return gh(['api', f.raw_url]);
+  return f.content;
+}
+function readStdin() {
+  try { return readFileSync(0, 'utf8'); } catch { return ''; }
+}
+
+try {
+  const id = gistId();
+  const current = readInbox(id);
+  if (flag('list')) {
+    const list = SYNC.parseInbox(current);
+    for (const p of list) console.log(`${p.createdAt || '?'}  ${p.id}  ${p.date || 'today'} ${p.meal || ''}  ${(p.items || []).map(i => i.name).join(', ')}`);
+    console.log(`${list.length} payload(s) in inbox ${id.slice(-6)}`);
+    process.exit(0);
+  }
+  let payload;
+  if (opt('json')) payload = JSON.parse(opt('json'));
+  else if (opt('items')) payload = { items: JSON.parse(opt('items')) };
+  else if (!process.stdin.isTTY) { const t = readStdin().trim(); if (t) payload = C.parsePayloadText(t); }
+  if (!payload) throw new Error('Nothing to add. Give --items, --json, or pipe JSON.');
+  if (opt('date')) payload.date = opt('date');
+  if (opt('meal')) payload.meal = opt('meal');
+  payload.id = opt('id') || payload.id || `bot-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${randomUUID().slice(0, 8)}`;
+  // Validate with the app's own rules before sending.
+  const norm = C.normalizePayload(payload);
+  const next = SYNC.appendToInbox(current, payload);
+  const summary = norm.groups.map(g => `${g.date} ${g.meal}: ${g.items.map(i => `${i.name} (${Math.round(C.lineTotals(i).kcal)} kcal)`).join(', ')}`).join(' | ');
+  if (flag('dry-run')) { console.log(`DRY RUN would add ${payload.id}: ${summary}`); process.exit(0); }
+  gh(['api', '-X', 'PATCH', `gists/${id}`, '--input', '-'], JSON.stringify({ files: { [SYNC.INBOX_FILE]: { content: next } } }));
+  const n = SYNC.parseInbox(next).length;
+  console.log(`Added ${payload.id} to inbox: ${summary}. Inbox now holds ${n} payload(s); entries older than ${SYNC.KEEP_DAYS} days are pruned.`);
+} catch (e) {
+  console.error('fuel-add error:', e.message);
+  process.exit(1);
+}

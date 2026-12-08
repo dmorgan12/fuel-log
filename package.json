@@ -4,9 +4,11 @@
   "type": "module",
   "description": "Static PWA. No build step. package.json exists only for tests.",
   "scripts": {
-    "test": "node --test tests/core.test.js",
+    "test": "node --test tests/core.test.js tests/scanner.test.js",
     "smoke": "node tests/smoke.js",
-    "serve": "python3 -m http.server 8765"
+    "serve": "python3 -m http.server 8765",
+    "scanner-smoke": "node tests/scanner-smoke.js",
+    "sync-smoke": "node tests/sync-smoke.js"
   },
   "devDependencies": {
     "playwright-core": "^1.49.0"

@@ -383,18 +383,18 @@ export function pruneDay(state, key) {
 }
 
 /** Apply a normalized payload to state. Returns number of items added. */
-export function applyPayload(state, payload) {
+export function applyPayload(state, payload, { synced = false } = {}) {
   let n = 0;
   for (const g of payload.groups) {
     const day = getDay(state, g.date);
-    for (const it of g.items) { day.entries.push({ id: uid('e'), ...it }); n++; }
+    for (const it of g.items) { day.entries.push({ id: uid('e'), ...it, ...(synced ? { synced: true, syncId: payload.id } : {}) }); n++; }
     if (g.note) day.note = day.note ? `${day.note}\n${g.note}` : g.note;
     if (g.water != null) day.water = Math.max(0, num(day.water) + g.water);
     for (const x of g.exercise) day.exercise.push({ id: uid('x'), ...x });
     pruneDay(state, g.date);
   }
   if (payload.id) {
-    state.appliedLinks = [...(state.appliedLinks || []).filter(x => x !== payload.id), payload.id].slice(-300);
+    state.appliedLinks = [...(state.appliedLinks || []).filter(x => x !== payload.id), payload.id].slice(-3000);
   }
   return n;
 }
