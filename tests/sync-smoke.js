@@ -48,7 +48,7 @@ try {
   ok(mine().length === 2, 'synced entries appeared without tapping a link');
   ok(mine().every(e => e.synced && e.meal === 'lunch'), 'entries badged and in lunch');
   ok(/Added from assistant/.test(await page.textContent('#toast')), 'toast "Added from assistant"');
-  await page.reload(); await page.waitForSelector('.ring');
+  await page.reload(); await page.waitForSelector('.kcard');
   await page.waitForTimeout(4000);
   s = await S();
   ok(mine().length === 2, 'reload: not added again');

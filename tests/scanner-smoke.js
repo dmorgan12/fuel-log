@@ -44,7 +44,7 @@ try {
     page.on('request', r => reqs.push(r.url()));
     page.on('console', m => { if (/jsdelivr|cdn/i.test(m.text())) errors.push('cdn mention: ' + m.text()); });
     await page.goto(base);
-    await page.waitForSelector('.ring');
+    await page.waitForSelector('.kcard');
     ok(!reqs.some(u => /vendor\//.test(u)), 'scanner library not loaded at startup (lazy)');
     const dec = await page.evaluate(async (b) => {
       const S = await import(new URL('js/scanner.js', b).href);
@@ -87,7 +87,7 @@ try {
       navigator.mediaDevices.getUserMedia = async (c) => { if (window.__deny) throw new DOMException('denied', 'NotAllowedError'); const s = await orig(c); window.__streams.push(s); return s; };
     });
     const page = await ctx.newPage();
-    await page.goto(base); await page.waitForSelector('.ring');
+    await page.goto(base); await page.waitForSelector('.kcard');
     await page.evaluate(() => { window.__deny = true; });
     await page.click('#tabs [data-tab=add]'); await page.click('[data-act=scan]');
     await page.waitForFunction(() => /blocked/.test(document.querySelector('#scanMsg')?.textContent || ''), null, { timeout: 10000 });

@@ -196,3 +196,35 @@ test('backup validate round trip', () => {
   assert.throws(() => C.validateBackup({ app: 'other', state: {} }));
   assert.throws(() => C.validateBackup({ foo: 1 }));
 });
+
+test('week strip and calendar helpers', () => {
+  assert.equal(C.sundayOf('2026-12-08'), '2026-12-06'); // Tue -> Sun
+  assert.equal(C.sundayOf('2026-12-06'), '2026-12-06');
+  assert.equal(C.sundayOf('2026-12-12'), '2026-12-06'); // Sat
+  assert.deepEqual(C.weekDays('2026-12-01'), ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']);
+  assert.equal(C.weekMonthTitle(C.weekDays('2026-12-08')), 'December 2026');
+  assert.equal(C.weekMonthTitle(C.weekDays('2026-12-01')), 'December 2026'); // 5 of 7 days in December
+  assert.equal(C.weekMonthTitle(C.weekDays('2026-11-28')), 'November 2026');
+  const g = C.monthGrid(2026, 11);
+  assert.equal(g.length, 5); assert.equal(g[0][2], '2026-12-01'); assert.equal(g[0][0], null); assert.equal(g[4][4], '2026-12-31');
+  assert.deepEqual(C.shiftMonth(2026, 0, -1), { year: 2025, month: 11 });
+  assert.equal(C.swipeDirection(-80, 10), 1);
+  assert.equal(C.swipeDirection(80, 10), -1);
+  assert.equal(C.swipeDirection(-40, 0), 0);
+  assert.equal(C.swipeDirection(-80, 70), 0);
+  assert.equal(C.dayHasEntries({ '2026-12-08': { entries: [{}] } }, '2026-12-08'), true);
+  assert.equal(C.dayHasEntries({ '2026-12-08': { entries: [] } }, '2026-12-08'), false);
+});
+
+test('logging streak: consecutive days with food, ending today or yesterday', () => {
+  const t = '2026-12-08';
+  const mk = (keys) => Object.fromEntries(keys.map(k => [k, { entries: [{ name: 'x', kcal: 1 }] }]));
+  const daysBack = (n, skipToday = false) => Array.from({ length: n }, (_, i) => C.addDays(t, -(i + (skipToday ? 1 : 0))));
+  assert.equal(C.streaks({ days: mk(daysBack(72)) }, t).logging, 72);
+  assert.equal(C.streaks({ days: mk(daysBack(5, true)) }, t).logging, 5, 'today empty -> counts through yesterday');
+  const gap = mk(['2026-12-08', '2026-12-07', '2026-12-05']);
+  assert.equal(C.streaks({ days: gap }, t).logging, 2);
+  assert.equal(C.streaks({ days: {} }, t).logging, 0);
+  assert.equal(C.streaks({ days: { '2026-12-06': { entries: [{ kcal: 1 }] } } }, t).logging, 0, 'older than yesterday breaks it');
+  assert.equal(C.streaks({ days: { '2026-12-08': { entries: [], water: 3 } } }, t).logging, 0, 'water only is not a log');
+});

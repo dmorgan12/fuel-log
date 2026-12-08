@@ -31,16 +31,21 @@ page.on('console', m => { if (m.type() === 'error' && !/favicon|net::ERR_INTERNE
 let step = '';
 const ok = (cond, msg) => { if (!cond) throw new Error(`FAIL [${step}] ${msg}`); console.log('  ✓', msg); };
 const S = () => page.evaluate(() => JSON.parse(JSON.stringify(window.FuelLog.state)));
+async function openSteak() {
+  await page.waitForSelector('.toast.show', { state: 'hidden', timeout: 9000 }).catch(() => {});
+  if (!(await page.locator('.mealcard .mrow:has-text("Steak")').count())) await page.click('.mealcard:has(h3:text-is("Snacks")) .mc-sum');
+  await page.click('.mealcard .mrow:has-text("Steak")');
+}
 const today = await (async () => { await page.goto(base); return page.evaluate(() => window.FuelLog.core.dateKey()); })();
 const yesterday = C.addDays(today, -1);
 
 try {
   step = 'load';
-  await page.waitForSelector('.ring');
+  await page.waitForSelector('.kcard');
   let s = await S();
   ok(Object.keys(s.foods).length >= 12, `seeded ${Object.keys(s.foods).length} foods`);
   ok(s.recipes['lizzies-bread'] && s.recipes['raisin-cookie'], 'seeded recipes');
-  ok((await page.textContent('.ring .big')).includes('2,300'), 'ring shows 2,300 left');
+  ok((await page.textContent('.kcard .kleft')).includes('2,300'), 'calories card shows 2,300 left');
   await page.screenshot({ path: `${shots}/1-diary-empty.png`, fullPage: true });
 
   step = 'add from My Foods';
@@ -91,29 +96,33 @@ try {
   step = 'yesterday link + copy day';
   await page.goto(C.buildQuickAddUrl(base, { date: 'yesterday', meal: 'dinner', items: [{ name: 'Steak', kcal: 600, protein: 60, carbs: 0, fat: 40 }] }));
   await page.click('[data-act=applyPayload]');
-  ok((await page.textContent('#dateLabel')) === 'Yesterday', 'navigated to yesterday');
+  ok((await page.textContent('#dayTitle')).trim().startsWith('Yesterday'), 'navigated to yesterday');
   s = await S();
   ok(s.days[yesterday].entries[0].name === 'Steak', 'logged on yesterday');
-  await page.click('#nextDay');
+  await page.click(`#weekDays .wday[data-date="${today}"]`);
   await page.click('[data-act=mealMenu][data-meal=dinner]');
   await page.click('[data-act=copyMeal]');
   s = await S();
   ok(s.days[today].entries.some(e => e.name === 'Steak' && e.meal === 'dinner'), 'copied dinner from yesterday');
 
   step = 'edit / move / delete / undo';
-  await page.click('.entry:has-text("Steak")');
+  await page.waitForSelector('.toast.show', { state: 'hidden', timeout: 9000 }).catch(() => {});
+  if (!(await page.locator('.mealcard .mrow:has-text("Steak")').count())) await page.click('.mealcard:has(h3:text-is("Dinner")) .mc-sum');
+  await page.screenshot({path:'/tmp/dbg.png'});
+  await page.click('.mealcard .mrow:has-text("Steak")');
   await page.selectOption('#fsMeal', 'snacks');
   await page.fill('#fsQty', '0.5');
   await page.click('[data-act=fsSubmit]');
   s = await S();
   const st = s.days[today].entries.find(e => e.name === 'Steak');
   ok(st.meal === 'snacks' && st.servings === 0.5, 'moved to snacks, 0.5 servings');
-  await page.click('.entry:has-text("Steak")');
+  await openSteak();
   await page.fill('#fsDate', yesterday);
   await page.click('[data-act=fsSubmit]');
   s = await S();
   ok(!s.days[today].entries.some(e => e.name === 'Steak') && s.days[yesterday].entries.length === 2, 'moved to yesterday');
-  await page.click('.entry:has-text("Honey Mustard")');
+  if (!(await page.locator('.mealcard .mrow:has-text("Honey Mustard")').count())) await page.click('.mealcard:has(h3:text-is("Lunch")) .mc-sum');
+  await page.click('.mealcard .mrow:has-text("Honey Mustard")');
   await page.click('[data-act=fsDelete]');
   s = await S();
   ok(!s.days[today].entries.some(e => e.name === 'Honey Mustard Sauce'), 'deleted');
@@ -122,7 +131,8 @@ try {
   ok(s.days[today].entries.some(e => e.name === 'Honey Mustard Sauce'), 'undo restored');
 
   step = 'quick add';
-  await page.click('[data-act=quickAdd][data-meal=snacks]');
+  await page.click('[data-act=mealMenu][data-meal=snacks]');
+  await page.click('#sheetBody [data-act=quickAdd][data-meal=snacks]');
   await page.fill('#qaP', '25'); await page.fill('#qaC', '3'); await page.fill('#qaF', '2');
   await page.click('[data-act=qaSave]');
   s = await S();
@@ -142,6 +152,7 @@ try {
   step = 'protein helper';
   ok((await page.locator('text=protein left').count()) === 1, 'protein gap card shown');
   const before = (await S()).days[today].entries.length;
+  if (!(await page.locator('#psug[open]').count())) await page.click('#psug > summary');
   await page.click('[data-act=sugAdd] >> nth=0');
   s = await S();
   ok(s.days[today].entries.length === before + 1, 'suggestion added');
@@ -191,7 +202,7 @@ try {
   step = 'backup round trip';
   const backup = await page.evaluate(() => JSON.stringify(window.FuelLog.core.makeBackup(window.FuelLog.state)));
   await page.evaluate(() => { localStorage.clear(); });
-  await page.reload(); await page.waitForSelector('.ring');
+  await page.reload(); await page.waitForSelector('.kcard');
   s = await S();
   ok(!s.days[today], 'cleared');
   await page.click('#tabs [data-tab=more]'); await page.click('[data-act=more][data-k=backup]');
@@ -203,24 +214,26 @@ try {
 
   step = 'import day paste';
   await page.click('#tabs [data-tab=diary]');
-  await page.click('[data-act=importDay]');
+  await page.click('[data-act=diaryMenu]');
+  await page.click('#sheetBody [data-act=importDay]');
   await page.fill('#impText', JSON.stringify({ meal: 'snacks', items: [{ name: 'Cookie', kcal: 92, protein: 1, carbs: 14, fat: 3.5, estimate: true }] }));
   await page.click('[data-act=previewImport]');
   await page.click('[data-act=applyPayload]');
   s = await S();
   ok(s.days[today].entries.some(e => e.name === 'Cookie' && e.estimate), 'import day added');
   await page.evaluate(async (l) => navigator.clipboard.writeText(l), link);
-  await page.click('[data-act=pasteLink]');
+  await page.click('[data-act=diaryMenu]');
+  await page.click('#sheetBody [data-act=pasteLink]');
   await page.waitForSelector('[data-act=applyPayload]');
   ok((await page.textContent('#sheetBody')).includes('Honey Mustard'), 'paste assistant link previews');
   await page.click('#sheetBody [data-act=close]');
 
   step = 'offline';
   await page.evaluate(() => navigator.serviceWorker.ready);
-  await page.reload(); await page.waitForSelector('.ring');
+  await page.reload(); await page.waitForSelector('.kcard');
   ok(await page.evaluate(() => !!navigator.serviceWorker.controller), 'service worker controls page');
   await ctx.setOffline(true);
-  await page.reload(); await page.waitForSelector('.ring', { timeout: 8000 });
+  await page.reload(); await page.waitForSelector('.kcard', { timeout: 8000 });
   ok(true, 'reloads offline');
   await ctx.setOffline(false);
 

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Fuel Log</title>
   <meta name="description" content="A private, offline food, macro, weight and water log. Your data stays on your device.">
-  <meta name="theme-color" content="#f6f4f0" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#12161c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1530" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -18,16 +18,27 @@
   <link rel="stylesheet" href="styles.css">
   <script>
     // Apply saved theme before paint.
-    try { const s = JSON.parse(localStorage.getItem('fuellog:v1') || '{}'); const t = s.settings && s.settings.theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+    try { const s = JSON.parse(localStorage.getItem('fuellog:v1') || '{}'); const t = (s.settings && s.settings.theme) || 'dark'; document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark'; } catch (e) {}
   </script>
 </head>
 <body>
   <header class="top">
-    <div class="brand"><img src="icons/icon.svg" alt=""><span id="viewTitle">Fuel Log</span></div>
-    <div class="datenav" id="dateNav">
-      <button class="arrow" id="prevDay" aria-label="Previous day">‹</button>
-      <span class="datewrap"><button id="dateLabel" tabindex="-1">Today</button><input type="date" id="datePicker" aria-label="Pick a date"></span>
-      <button class="arrow" id="nextDay" aria-label="Next day">›</button>
+    <div class="brand" id="brand"><img src="icons/icon.svg" alt=""><span id="viewTitle">Fuel Log</span></div>
+    <div class="weekbar" id="weekBar">
+      <div class="weektop">
+        <button class="daytitle" id="dayTitle" aria-haspopup="dialog">Today <span class="caret">▾</span></button>
+        <div class="weektools">
+          <button class="todaybtn hidden" id="todayJump" data-act="goToday">Today</button>
+          <button class="hicon dots" data-act="diaryMenu" aria-label="Diary options">⋯</button>
+        </div>
+      </div>
+      <div class="weekstrip" id="weekStrip">
+        <button class="warrow" id="prevWeek" aria-label="Previous week">‹</button>
+        <div class="wdays" id="weekDays" role="tablist"></div>
+        <button class="warrow" id="nextWeek" aria-label="Next week">›</button>
+        <span class="vdiv" aria-hidden="true"></span>
+        <button class="streak" data-act="streakInfo" aria-label="Logging streak"><svg class="flame" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.6 2.2c.6 3.3-.6 5.2-2 6.8-1.6 1.8-3.4 3.6-3.4 6.6 0 3.6 2.5 6.2 5.6 6.2s5.8-2.6 5.8-6.1c0-2.6-1.1-4.5-2.6-6-.1 1.8-.7 3-1.7 3.7.5-3.2-.2-6.2-1.7-8.6z"/></svg><span class="snum" id="streakNum">0</span></button>
+      </div>
     </div>
   </header>
 

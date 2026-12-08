@@ -105,20 +105,15 @@ function setTab(tab) {
   window.scrollTo(0, 0);
   render();
 }
-function setDate(key) { ui.date = key; ui.followToday = key === C.dateKey(); render(); }
+function setDate(key) { ui.date = key; ui.followToday = key === C.dateKey(); ui.weekAnchor = null; render(); }
 $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('button[data-tab]'); if (!b) return;
   if (b.dataset.tab === 'add') { ui.addMeal = ui.addMeal || defaultMeal(); if (ui.pick && ui.tab !== 'add') { /* keep pick */ } }
   setTab(b.dataset.tab);
 });
-$('#prevDay').onclick = () => setDate(C.addDays(ui.date, -1));
-$('#nextDay').onclick = () => setDate(C.addDays(ui.date, 1));
-$('#datePicker').addEventListener('click', e => { try { e.target.showPicker(); } catch (_) {} });
-$('#datePicker').addEventListener('change', e => { if (C.isDateKey(e.target.value)) setDate(e.target.value); });
-function syncPicker() { $('#datePicker').value = ui.date; }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
-    if (ui.followToday && ui.date !== C.dateKey()) { ui.date = C.dateKey(); render(); }
+    if (ui.followToday && ui.date !== C.dateKey()) { setDate(C.dateKey()); }
     syncInbox({ quiet: true });
   } else stopScan();
 });
@@ -128,10 +123,11 @@ window.addEventListener('focus', () => syncInbox({ quiet: true }));
 // ---------- render ----------
 function render() {
   const showDate = ui.tab === 'diary' || ui.tab === 'add';
-  $('#dateNav').classList.toggle('hidden', !showDate);
-  $('#dateLabel').textContent = C.friendlyDate(ui.date); syncPicker();
-  $('#viewTitle').textContent = showDate ? '' : ui.tab === 'progress' ? 'Progress' : 'More';
-  $('#viewTitle').classList.toggle('hidden', showDate);
+  $('#weekBar').classList.toggle('hidden', !showDate);
+  $('#brand').classList.toggle('hidden', showDate);
+  $('.top').classList.toggle('plain', !showDate);
+  $('#viewTitle').textContent = ui.tab === 'progress' ? 'Progress' : ui.tab === 'more' ? 'More' : 'Fuel Log';
+  if (showDate) renderWeekBar();
   if (ui.tab === 'diary') renderDiary();
   else if (ui.tab === 'add') renderAdd();
   else if (ui.tab === 'progress') renderProgress();
@@ -157,87 +153,85 @@ function renderDiary() {
   const today = C.dateKey();
   const isToday = ui.date === today, isPast = ui.date < today;
   const remK = st.remaining.kcal;
-  const flags = [];
   const soFar = isToday ? ' so far' : '';
-  if (st.underKcalFloor) flags.push(`<span class="chip warn">Under ${n0(g.kcalFloor)} kcal floor${soFar}</span>`);
-  if (st.underProteinFloor) flags.push(`<span class="chip warn">Protein under ${n0(g.proteinFloor)} g floor${soFar}</span>`);
-  if (st.proteinHit) flags.push('<span class="chip ok">Protein goal hit</span>');
-  else if (st.logged && !st.underProteinFloor) flags.push('<span class="chip ok">Protein floor hit</span>');
-  if (st.logged && remK < 0) flags.push(`<span class="chip warn">${n0(-remK)} kcal over goal</span>`);
+  const notes = [];
+  if (st.underKcalFloor) notes.push(`<span class="warn">Under ${n0(g.kcalFloor)} kcal floor${soFar}</span>`);
+  if (st.underProteinFloor) notes.push(`<span class="warn">${n0(st.remaining.protein)} g protein left${st.proteinToFloor > 0 ? ` · ${n0(st.proteinToFloor)} g to floor` : ''}</span>`);
+  else if (st.proteinHit) notes.push('<span class="ok">Protein goal hit</span>');
+  else if (st.logged) notes.push(`<span class="ok">Protein floor met</span> · ${n0(st.remaining.protein)} g protein left`);
+  if (st.logged && remK < 0) notes.push(`<span class="warn">${n0(-remK)} kcal over goal</span>`);
+  if (st.exerciseKcal) notes.push(`<span class="eq">Exercise ${n0(st.exerciseKcal)} kcal${S.settings.addExercise ? ' added to goal' : ' (not added to goal)'}</span>`);
 
   let html = '';
-  // Monday weekly check-in
+  // Monday weekly check-in: one slim line
   if (isToday && C.parseKey(today).getDay() === 1) {
     const w = C.weekSummary(S, C.addDays(C.weekStart(today), -7));
     if (w.daysLogged) {
-      html += `<div class="card banner"><div class="row between"><h3 style="margin:0">Weekly check-in</h3><button class="btn sm" data-act="goWeek">Details</button></div>
-      <div class="small" style="margin-top:6px">Last week: avg <b>${n0(w.avgKcal)}</b> kcal · <b>${n0(w.avgProtein)}</b> g protein · protein goal on <b>${w.proteinGoalDays}/${w.daysLogged}</b> days${w.weightChange != null ? ` · weight ${w.weightChange <= 0 ? '' : '+'}${w.weightChange.toFixed(1)} lb` : ''}</div></div>`;
+      html += `<button class="slimline" data-act="goWeek">Last week: avg ${n0(w.avgKcal)} kcal · ${n0(w.avgProtein)} g protein · protein goal ${w.proteinGoalDays}/${w.daysLogged} days <span class="lnk">Details</span></button>`;
     }
   }
-  const exNote = st.exerciseKcal ? (S.settings.addExercise ? `<div>+ <b class="num">${n0(st.exerciseKcal)}</b>Exercise</div>` : `<div><b class="num muted">${n0(st.exerciseKcal)}</b>Exercise (not added)</div>`) : '';
-  html += `<div class="card">
-    <div class="summary">
-      <div class="ring ${remK < 0 ? 'over' : ''}">${ringSvg(st.total.kcal / st.goals.kcal)}
-        <div class="center"><div class="big num">${n0(Math.abs(remK))}</div><div class="tiny muted">${remK < 0 ? 'kcal over' : 'kcal left'}</div></div></div>
-      <div class="bars">
-        ${bar('Protein', 'var(--p)', st.total.protein, g.protein, ' g', g.proteinFloor)}
-        ${bar('Carbs', 'var(--c)', st.total.carbs, g.carbs, ' g')}
-        ${bar('Fat', 'var(--f)', st.total.fat, g.fat, ' g')}
-      </div>
-    </div>
-    <div class="eq"><div><b class="num">${n0(st.goals.kcal - (S.settings.addExercise ? st.exerciseKcal : 0))}</b>Goal</div><div>− <b class="num">${n0(st.total.kcal)}</b>Food</div>${exNote}<div>= <b class="num">${n0(remK)}</b>Left</div></div>
-    ${flags.length ? `<div class="flags">${flags.join('')}</div>` : ''}
-  </div>`;
+  // Calories card + macros card (MFP-style)
+  const kcalGoal = st.goals.kcal;
+  const kpct = kcalGoal > 0 ? Math.min(st.total.kcal / kcalGoal, 1) * 100 : 0;
+  const mcol = (label, val, goal, color) => {
+    const pct = goal > 0 ? Math.min(val / goal, 1) * 100 : 0;
+    return `<div class="mcol"><div class="mlab">${label}</div><div class="mval"><b class="num">${n0(val)} g</b> <span class="muted num">/ ${n0(goal)}</span></div><div class="mtrack"><i style="width:${pct}%;background:${color}"></i></div></div>`;
+  };
+  html += `<section class="kcard">
+    <div class="klab">Calories</div>
+    <div class="krow"><div class="kbig"><b class="num">${n0(st.total.kcal)}</b> <span class="kunit">cal</span> <span class="muted num">/ ${n0(kcalGoal)}</span></div>
+      <div class="kleft"><b class="num ${remK < 0 ? 'warn' : ''}">${n0(Math.abs(remK))}</b> <span class="muted">${remK < 0 ? 'over' : 'left'}</span></div></div>
+    <div class="ktrack"><i style="width:${kpct}%"></i></div>
+    ${notes.length ? `<div class="sumnotes">${notes.join(' · ')}</div>` : ''}
+  </section>
+  <section class="mcard">
+    ${mcol('Carbs', st.total.carbs, g.carbs, 'var(--c)')}
+    ${mcol('Fat', st.total.fat, g.fat, 'var(--f)')}
+    ${mcol('Protein', st.total.protein, g.protein, 'var(--p)')}
+  </section>`;
 
-  // Protein gap helper
+  // Protein suggestions: collapsed by default
   if (st.remaining.protein > 0 && (isToday || st.logged)) {
     const cands = [...C.frequentFoods(S.days, 30).map(u => ({ ...u.entry, mult: u.entry.mult || 1, fromEntry: true })), ...allFoods()]
       .map(f => ({ ...f, protein: C.num(f.protein) * C.num(f.mult, 1), kcal: C.num(f.kcal) * C.num(f.mult, 1), carbs: C.num(f.carbs) * C.num(f.mult, 1), fat: C.num(f.fat) * C.num(f.mult, 1), mult: 1, servingShown: f.serving, altServings: f.fromEntry ? [] : f.altServings }));
     const sug = C.proteinSuggestions(cands, st.remaining.protein, 4);
     window.__sug = sug;
-    html += `<div class="card"><div class="row between"><h3 style="margin:0"><span style="color:var(--p)">${n0(st.remaining.protein)} g</span> protein left</h3>
-      <span class="small muted">${st.proteinToFloor > 0 ? `${n0(st.proteinToFloor)} g to floor` : 'Floor met'}</span></div>
-      ${sug.length ? `<div class="list" style="margin-top:6px">${sug.map((f, i) => `<div class="item" data-act="sugOpen" data-i="${i}"><div class="grow"><div class="nm">${esc(f.name)}</div><div class="tiny muted">${esc(f.servingShown || f.serving)} · ${n0(f.kcal)} kcal</div></div><span class="small" style="color:var(--p);font-weight:700">+${g1(f.protein)} g</span><button class="quick" data-act="sugAdd" data-i="${i}" aria-label="Add">+</button></div>`).join('')}</div>` : ''}
-    </div>`;
+    if (sug.length) html += `<details class="msec psug"${ui.sugOpen ? ' open' : ''} id="psug"><summary>Protein ideas <span class="muted">(${sug.length})</span></summary>
+      <div class="mlist">${sug.map((f, i) => `<div class="mrow" data-act="sugOpen" data-i="${i}"><div class="grow"><div class="nm">${esc(f.name)}</div><div class="sub">${esc(f.servingShown || f.serving)} · ${n0(f.kcal)} kcal</div></div><span class="sub">+${g1(f.protein)} g</span><button class="txt plus" data-act="sugAdd" data-i="${i}" aria-label="Add">+</button></div>`).join('')}</div></details>`;
   }
 
   // Meals
+  const anyOpen = C.MEALS.some(m => ui.openMeals?.[m]);
+  html += `<div class="meals-h"><h2>Meals</h2>${day.entries.length ? `<button class="txt" data-act="toggleAllMeals">${anyOpen ? 'Hide details' : 'View diary'}</button>` : ''}</div>`;
   for (const m of C.MEALS) {
     const items = day.entries.filter(e => e.meal === m);
     const t = st.byMeal[m];
-    html += `<div class="card"><div class="meal-h"><h3>${C.MEAL_LABELS[m]}</h3><span class="kc num">${items.length ? n0(t.kcal) : ''}</span><button class="icon-btn" data-act="mealMenu" data-meal="${m}" aria-label="${C.MEAL_LABELS[m]} options">⋯</button></div>
-      ${items.length ? `<div class="tiny" style="margin-bottom:2px">${macrosMini(t)}</div>` : ''}
-      ${items.map(e => { const lt = C.lineTotals(e); return `<div class="entry" data-act="editEntry" data-id="${e.id}"><div class="grow"><div class="nm">${esc(e.name)}${estBadge(e)}${e.synced ? '<span class="est sync" title="Added by an assistant">auto</span>' : ''}</div><div class="sub">${esc([e.brand, servingLabel(e)].filter(Boolean).join(' · '))}</div></div><div class="right"><div class="kc num">${n0(lt.kcal)}</div>${macrosMini(lt)}</div></div>`; }).join('')}
-      <div class="addline"><button class="btn sm" data-act="addTo" data-meal="${m}">+ Add food</button><button class="btn sm ghost" data-act="quickAdd" data-meal="${m}">Quick add</button></div></div>`;
+    const names = items.map(e => e.name);
+    const summary = names.length ? esc(names[0]) + (names.length > 1 ? ` and ${names.length - 1} more` : '') : '';
+    html += `<section class="mealcard"><div class="mc-h"><span class="micon" aria-hidden="true">${MEAL_ICON[m]}</span><h3>${C.MEAL_LABELS[m]}</h3>
+        <button class="cdots" data-act="mealMenu" data-meal="${m}" aria-label="${C.MEAL_LABELS[m]} options">•••</button>
+        <button class="pill" data-act="addTo" data-meal="${m}">Log</button></div>
+      ${items.length ? `<button class="mc-sum" data-act="toggleMeal" data-meal="${m}" aria-expanded="${ui.openMeals?.[m] ? 'true' : 'false'}"><span class="s1">${summary}</span><span class="s2 num">${n0(t.kcal)} cal • C ${n0(t.carbs)}g F ${n0(t.fat)}g P ${n0(t.protein)}g</span></button>` : ''}
+      ${items.length && ui.openMeals?.[m] ? `<div class="mlist">${items.map(e => { const lt = C.lineTotals(e); return `<div class="mrow" data-act="editEntry" data-id="${e.id}"><div class="grow"><div class="nm">${esc(e.name)}${estBadge(e)}${e.synced ? '<span class="est sync" title="Added by an assistant">auto</span>' : ''}</div><div class="sub">${esc([e.brand, servingLabel(e)].filter(Boolean).join(', '))}</div></div><div class="kc num">${n0(lt.kcal)}</div></div>`; }).join('')}</div>` : ''}
+    </section>`;
   }
-  html += `<div class="row" style="gap:8px;margin-bottom:12px;flex-wrap:wrap">
-    <button class="btn sm" data-act="copyDay">Copy yesterday's day</button>
-    ${S.settings.syncGistId ? '<button class="btn sm" data-act="syncNow">↻ Sync</button>' : ''}
-    <button class="btn sm" data-act="pasteLink">Paste assistant link</button>
-    <button class="btn sm" data-act="importDay">Import day</button>
-    ${day.entries.length ? '<button class="btn sm" data-act="shareDay">Day as link</button>' : ''}</div>`;
 
   // Water
   const wg = C.num(g.waterGoal, 8), wc = C.num(day.water);
-  html += `<div class="card"><div class="row between"><h3 style="margin:0">Water</h3><span class="small muted">${g1(wc)} / ${g1(wg)} × ${g1(g.waterServingOz)} oz${wc >= wg ? ' ✓' : ''}</span></div>
-    <div class="water" style="margin-top:8px"><button class="round" data-act="water" data-d="-1" aria-label="Less water">−</button>
+  html += `<section class="msec"><div class="msec-h"><h3>Water</h3><span class="sub">${g1(wc)} / ${g1(wg)} × ${g1(g.waterServingOz)} oz</span></div>
+    <div class="water"><button class="wbtn" data-act="water" data-d="-1" aria-label="Less water">−</button>
     <div class="drops">${Array.from({ length: Math.max(wg, wc) }, (_, i) => `<i class="${i < wc ? 'on' : ''}"></i>`).join('')}</div>
-    <button class="round" data-act="water" data-d="1" aria-label="More water">+</button></div></div>`;
+    <button class="wbtn" data-act="water" data-d="1" aria-label="More water">+</button></div></section>`;
 
   // Exercise
-  html += `<div class="card"><div class="row between"><h3 style="margin:0">Exercise</h3><a class="small" href="${WORKOUT_APP}" target="_blank" rel="noopener">Workout app ↗</a></div>
-    ${day.exercise.map(x => `<div class="entry" data-act="editEx" data-id="${x.id}"><div class="grow"><div class="nm">${esc(x.type)}</div><div class="sub">${g1(x.minutes)} min</div></div><div class="kc num">${x.kcal ? n0(x.kcal) + ' kcal' : ''}</div></div>`).join('')}
-    <div class="addline"><button class="btn sm" data-act="addEx">+ Add exercise</button></div>
-    <div class="tiny muted" style="margin-top:6px">${S.settings.addExercise ? 'Exercise calories are added to your goal.' : 'Exercise calories are shown, not added to your goal (change in Settings).'}</div></div>`;
+  html += `<section class="msec"><div class="msec-h"><h3>Exercise</h3><a class="txt" href="${WORKOUT_APP}" target="_blank" rel="noopener">Workout app</a></div>
+    <div class="mlist">${day.exercise.map(x => `<div class="mrow" data-act="editEx" data-id="${x.id}"><div class="grow"><div class="nm">${esc(x.type)}</div><div class="sub">${g1(x.minutes)} min</div></div><div class="kc num">${x.kcal ? n0(x.kcal) : ''}</div></div>`).join('')}</div>
+    <button class="txt addlink" data-act="addEx">Add Exercise</button></section>`;
 
-  // Weight for this date
+  // Weight + notes
   const w = S.weights.find(x => x.date === ui.date);
-  html += `<div class="card"><div class="row between"><h3 style="margin:0">Weigh-in</h3>${w ? `<span class="small muted">${lb1(w.lb)} lb saved</span>` : ''}</div>
-    <div class="row" style="margin-top:8px"><input type="number" inputmode="decimal" step="0.1" id="wIn" placeholder="lb" value="${w ? w.lb : ''}"><button class="btn primary" data-act="saveWeight">Save</button></div></div>`;
-
-  // Notes
-  html += `<div class="card"><h3>Notes</h3><textarea id="noteIn" placeholder="How the day went, shift, sleep, hunger…">${esc(day.note)}</textarea></div>`;
-  if (isPast && !st.logged) html = `<div class="card small muted">Logging for ${esc(C.friendlyDate(ui.date))}. Anything you add goes on this date.</div>` + html;
+  html += `<section class="msec"><div class="wrow"><h3>Weigh-in</h3><input type="number" inputmode="decimal" step="0.1" id="wIn" placeholder="lb" value="${w ? w.lb : ''}"><button class="txt" data-act="saveWeight">Save</button></div></section>`;
+  html += `<section class="msec"><div class="msec-h"><h3>Notes</h3></div><textarea id="noteIn" class="notes" placeholder="How the day went, shift, sleep, hunger…">${esc(day.note)}</textarea></section>`;
   view.innerHTML = html;
   const note = $('#noteIn');
   let nt; note.addEventListener('input', () => { clearTimeout(nt); nt = setTimeout(() => { const d = C.getDay(S, ui.date); d.note = note.value; C.pruneDay(S, ui.date); save(); }, 400); });
@@ -277,8 +271,8 @@ function renderAdd() {
   else html += `<div class="row" style="margin-bottom:10px"><span class="small muted">Add to</span><select id="mealSel" style="width:auto;flex:1">${mealOptions(ui.addMeal)}</select><span class="small muted">on ${esc(C.friendlyDate(ui.date))}</span></div>`;
   html += `<form id="searchForm" class="row" style="margin-bottom:10px"><input type="search" id="q" placeholder="Search foods" value="${esc(ui.query)}" autocomplete="off" enterkeyhint="search"><button class="btn primary" type="submit">Search</button></form>
     <div class="row" style="gap:8px;margin-bottom:10px">
-      <button class="btn sm grow" data-act="scan">▦ Scan barcode</button>
-      ${ui.pick ? '' : '<button class="btn sm grow" data-act="quickAdd">⚡ Quick add</button>'}
+      <button class="btn sm grow" data-act="scan">Scan barcode</button>
+      ${ui.pick ? '' : '<button class="btn sm grow" data-act="quickAdd">Quick add</button>'}
       <button class="btn sm grow" data-act="newFood">＋ New food</button></div>
     <div class="seg" id="seg">${tabs.map(([k, l]) => `<button data-act="stab" data-k="${k}" class="${ui.searchTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   html += '<div id="addList"></div>';
@@ -503,7 +497,7 @@ function renderSettings() {
     <div class="tiny muted" id="gMacroK" style="margin-top:6px"></div>
     <h3 style="margin-top:14px">Floors</h3><div class="grid2">${f('gKF', 'Calorie floor', g.kcalFloor)}${f('gPF', 'Protein floor (g)', g.proteinFloor)}</div>
     <h3 style="margin-top:14px">Water</h3><div class="grid2">${f('gW', 'Glasses per day', g.waterGoal)}${f('gWO', 'Glass size (oz)', g.waterServingOz, 0.1)}</div></div>
-    <div class="card"><h3>Display</h3><label class="f" for="sTheme">Theme</label><select id="sTheme">${['auto', 'light', 'dark'].map(t => `<option value="${t}" ${S.settings.theme === t ? 'selected' : ''}>${t === 'auto' ? 'Match phone' : t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select>
+    <div class="card"><h3>Display</h3><label class="f" for="sTheme">Theme</label><select id="sTheme">${['dark', 'light'].map(t => `<option value="${t}" ${S.settings.theme === t ? 'selected' : ''}>${t === 'auto' ? 'Match phone' : t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select>
     <label class="switch"><span class="small">Add exercise calories back to my calorie goal</span><input type="checkbox" id="sEx" ${S.settings.addExercise ? 'checked' : ''}></label></div>
     <div class="card"><h3>USDA search key (optional)</h3><input type="text" id="sKey" placeholder="DEMO_KEY" value="${esc(S.settings.usdaKey || '')}" autocomplete="off">
     <div class="tiny muted" style="margin-top:6px">The shared demo key allows only a few searches per hour. A free personal key from fdc.nal.usda.gov removes that limit. It stays on this device.</div></div>
@@ -627,7 +621,26 @@ function openFoodEditor(food, barcode) {
 }
 
 // ---------- actions ----------
+const MEAL_ICON = {
+  breakfast: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 11h13v3a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z"/><path d="M17 12h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3v3M12 3v3"/></svg>',
+  lunch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/></svg>',
+  dinner: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v7a2 2 0 0 0 4 0V3M9 10v11"/><path d="M16 3c-1.5 2-2 4-2 6s.7 3 2 3 2-1 2-3-.5-4-2-6zM16 12v9"/></svg>',
+  snacks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8c-4-3-8 0-8 5 0 4 3 8 5.5 8 1 0 1.7-.6 2.5-.6s1.5.6 2.5.6C17 21 20 17 20 13c0-5-4-8-8-5z"/><path d="M12 8c0-2 1-4 3-5"/></svg>',
+};
 const act = {
+  toggleAllMeals() { const anyOpen = C.MEALS.some(m => ui.openMeals?.[m]); ui.openMeals = Object.fromEntries(C.MEALS.map(m => [m, !anyOpen])); renderDiary(); },
+  toggleMeal(b) { const m = b.dataset.meal; ui.openMeals = ui.openMeals || {}; ui.openMeals[m] = !ui.openMeals[m]; renderDiary(); },
+  diaryMenu() {
+    const day = S.days[ui.date] || C.emptyDay();
+    openSheet(`<div class="sheet-h"><h2>Diary options · ${esc(C.friendlyDate(ui.date))}</h2><button class="icon-btn" data-act="close">✕</button></div><div class="list menulist">
+      <div class="item" data-act="quickAdd">Quick add calories</div>
+      <div class="item" data-act="copyDay">Copy yesterday's day</div>
+      <div class="item" data-act="pasteLink">Paste assistant link</div>
+      <div class="item" data-act="importDay">Import day</div>
+      ${day.entries.length ? '<div class="item" data-act="shareDay">Share this day as a link</div>' : ''}
+      ${S.settings.syncGistId ? '<div class="item" data-act="syncNow">Sync with assistant inbox</div>' : ''}
+    </div>`);
+  },
   close: closeSheet,
   addTo(b) { ui.addMeal = b.dataset.meal; ui.pick = null; setTab('add'); },
   stab(b) { ui.searchTab = b.dataset.k; if ((ui.searchTab === 'off' || ui.searchTab === 'usda') && ui.query.trim() && ui.resultsFor !== `${ui.searchTab}:${ui.query.trim()}`) runSearch(ui.searchTab); else renderAddList(); },
@@ -705,23 +718,23 @@ const act = {
     snapshot(); const d = S.days[ui.date]; d.entries = d.entries.filter(e => e.meal !== b.dataset.meal); C.pruneDay(S, ui.date);
     save(); closeSheet(); render(); toast('Cleared', { label: 'Undo', fn: undo });
   },
-  copyDay() {
+  copyDay() { if (sheet.open && $('#sheetBody .menulist')) closeSheet();
     snapshot(); const n = C.copyEntries(S, C.addDays(ui.date, -1), ui.date);
     if (!n) return toast('Nothing logged the day before');
     save(); render(); toast(`Copied ${n} items from the day before`, { label: 'Undo', fn: undo });
   },
-  shareDay() {
+  shareDay() { if (sheet.open && $('#sheetBody .menulist')) closeSheet();
     const d = S.days[ui.date];
     const payload = { date: ui.date, items: d.entries.map(e => ({ meal: e.meal, name: e.name, brand: e.brand || undefined, serving: e.serving, servings: C.num(e.servings, 1), kcal: +(C.num(e.kcal) * C.num(e.mult, 1)).toFixed(2), protein: +(C.num(e.protein) * C.num(e.mult, 1)).toFixed(2), carbs: +(C.num(e.carbs) * C.num(e.mult, 1)).toFixed(2), fat: +(C.num(e.fat) * C.num(e.mult, 1)).toFixed(2), estimate: e.estimate || undefined })) };
     copyText(C.buildQuickAddUrl(baseUrl(), payload), 'Link copied');
   },
-  importDay() {
+  importDay() { if (sheet.open && $('#sheetBody .menulist')) closeSheet();
     openSheet(`<div class="sheet-h"><h2>Import day</h2><button class="icon-btn" data-act="close">✕</button></div>
       <p class="small muted">Paste day JSON (same format as quick-add links) or a link. Items without a date go on ${esc(C.friendlyDate(ui.date))}.</p>
       <textarea id="impText" style="min-height:160px" placeholder='{"date":"yesterday","meal":"dinner","items":[{"name":"…","servings":1,"kcal":500,"protein":40,"carbs":30,"fat":20}]}'></textarea>
       <div class="actions"><button class="btn" data-act="pasteLink">Paste from clipboard</button><button class="btn primary" data-act="previewImport">Preview</button></div>`);
   },
-  async pasteLink() {
+  async pasteLink() { if (sheet.open && $('#sheetBody .menulist')) closeSheet();
     let text = '';
     const clip = navigator.clipboard;
     // Prefer the HTML clipboard (a link copied from a chat may carry the URL only as a hyperlink).
@@ -766,7 +779,7 @@ const act = {
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === 'diary'));
     setDate(d); toast(`Added ${n} item${n === 1 ? '' : 's'}`, { label: 'Undo', fn: undo });
   },
-  quickAdd(b) {
+  quickAdd(b) { if (sheet.open && $('#sheetBody .menulist')) closeSheet();
     const m = b?.dataset?.meal || ui.addMeal || defaultMeal();
     openSheet(`<div class="sheet-h"><h2>Quick add</h2><button class="icon-btn" data-act="close">✕</button></div>
       <label class="f" for="qaN">Description (optional)</label><input type="text" id="qaN" placeholder="Quick add">
@@ -905,7 +918,7 @@ const act = {
     if (!id) return toast("That doesn't look like a sync code");
     S.settings.syncGistId = id; save(); render(); toast('Assistant sync is on'); syncInbox({ quiet: true, force: true });
   },
-  syncNow() { syncInbox({ force: true }); },
+  syncNow() { if (sheet.open && $('#sheetBody .menulist')) closeSheet(); syncInbox({ force: true }); },
   syncOff() { if (!confirm('Turn off assistant sync? Nothing already logged is removed.')) return; delete S.settings.syncGistId; save(); render(); toast('Assistant sync is off'); },
   copyPending() { copyText(pendingLink || '', 'Link copied. Now open the Home Screen app.'); },
   copyExample() {
@@ -943,10 +956,11 @@ function onAct(e) {
 }
 view.addEventListener('click', onAct);
 sheetBody.addEventListener('click', onAct);
+$('.top').addEventListener('click', onAct);
 
 function applyTheme() {
   const t = S.settings.theme;
-  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark';
 }
 
 // ---------- assistant inbox sync ----------
@@ -981,6 +995,100 @@ async function syncInbox({ quiet = false, force = false } = {}) {
   } finally { syncing = false; }
 }
 
+// ---------- week strip + calendar ----------
+const WD_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const WD_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+ui.weekAnchor = null; // Sunday of the week shown in the strip (null = week of ui.date)
+let calMonth = null;  // {year, month} shown in the calendar sheet
+
+function shownWeek() { return C.weekDays(ui.weekAnchor || ui.date); }
+function renderWeekBar() {
+  const days = shownWeek();
+  const today = C.dateKey();
+  const fd = C.friendlyDate(ui.date, today);
+  const inShownWeek = days.includes(ui.date);
+  $('#dayTitle').innerHTML = `${esc(inShownWeek ? fd : C.parseKey(days[3]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))} <span class="caret">▾</span>`;
+  $('#weekDays').innerHTML = days.map((k, i) => {
+    const has = C.dayHasEntries(S.days, k);
+    const cls = ['wday', k === ui.date ? 'sel' : '', k === today ? 'today' : '', has ? 'has' : ''].filter(Boolean).join(' ');
+    const d = C.parseKey(k);
+    return `<button class="${cls}" role="tab" aria-selected="${k === ui.date}" data-date="${k}" aria-label="${WD_NAMES[i]}, ${esc(d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' }))}${k === today ? ', today' : ''}${has ? ', logged' : ''}">
+      <span class="tdot"></span><span class="wl">${WD_LETTERS[i]}</span><span class="wn">${has ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>' : ''}</span></button>`;
+  }).join('');
+  const sk = C.streaks(S, today).logging;
+  $('#streakNum').textContent = String(sk);
+  const tj = $('#todayJump');
+  tj.classList.toggle('hidden', ui.date === today);
+}
+function monthOf(k) { const [y, m] = k.split('-').map(Number); return [y, m - 1]; }
+
+/** Select a day (keeps the strip on that day's week). */
+function selectDay(key, { animate = 0 } = {}) {
+  if (!C.isDateKey(key)) return;
+  ui.weekAnchor = null;
+  setDate(key);
+  if (animate) slideWeek(animate);
+}
+function slideWeek(dir) {
+  const el = $('#weekDays'); if (!el) return;
+  el.style.transition = 'none';
+  el.style.transform = `translateX(${dir * 18}px)`; el.style.opacity = '0.3';
+  requestAnimationFrame(() => { el.style.transition = ''; el.style.transform = ''; el.style.opacity = ''; });
+}
+/** Move the strip by whole weeks. If the selected day is in the shown week, move it by 7 days too (same weekday). */
+function moveWeek(n) {
+  const shown = shownWeek();
+  if (shown.includes(ui.date)) { selectDay(C.addDays(ui.date, 7 * n), { animate: n }); return; }
+  ui.weekAnchor = C.addDays(shown[0], 7 * n);
+  renderWeekBar(); slideWeek(n);
+}
+$('#prevWeek').onclick = () => moveWeek(-1);
+$('#nextWeek').onclick = () => moveWeek(1);
+$('#weekDays').addEventListener('click', e => { const b = e.target.closest('.wday'); if (b) selectDay(b.dataset.date); });
+$('#dayTitle').onclick = () => openCalendar();
+Object.assign(act, {
+  streakInfo() { const sk = C.streaks(S); toast(`${sk.logging}-day logging streak · protein floor ${sk.proteinFloor} · weigh-ins ${sk.weighIn}`); },
+  goToday() { selectDay(C.dateKey()); if (sheet.open && $('#calGrid')) closeSheet(); },
+  calPrev() { calMonth = C.shiftMonth(calMonth.year, calMonth.month, -1); renderCalendar(); },
+  calNext() { calMonth = C.shiftMonth(calMonth.year, calMonth.month, 1); renderCalendar(); },
+  calPick(b) { closeSheet(); selectDay(b.dataset.date); },
+});
+
+function openCalendar() {
+  const [y, m] = monthOf(ui.date);
+  calMonth = { year: y, month: m };
+  openSheet(`<div class="sheet-h"><h2>Choose a day</h2><button class="icon-btn" data-act="close" aria-label="Close">✕</button></div>
+    <div class="cal-h"><button class="warrow" data-act="calPrev" aria-label="Previous month">‹</button><div class="t" id="calTitle"></div><button class="warrow" data-act="calNext" aria-label="Next month">›</button></div>
+    <div class="cal-grid" id="calGrid"></div>
+    <div class="actions"><button class="btn" data-act="goToday">Today</button><button class="btn primary" data-act="close">Done</button></div>`);
+  renderCalendar();
+}
+function renderCalendar() {
+  const today = C.dateKey();
+  $('#calTitle').textContent = C.monthTitle(calMonth.year, calMonth.month);
+  const weeks = C.monthGrid(calMonth.year, calMonth.month);
+  $('#calGrid').innerHTML = WD_LETTERS.map((l, i) => `<div class="dow" aria-label="${WD_NAMES[i]}">${l}</div>`).join('') +
+    weeks.flat().map(k => k ? `<button class="cday${k === today ? ' today' : ''}${k === ui.date ? ' sel' : ''}${C.dayHasEntries(S.days, k) ? ' has' : ''}" data-act="calPick" data-date="${k}" aria-label="${esc(C.parseKey(k).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}"><span class="n">${C.parseKey(k).getDate()}</span><span class="dot"></span></button>` : '<div></div>').join('');
+}
+
+// Horizontal swipes: on the week strip -> whole week; on the diary -> one day. Vertical scrolling is ignored.
+function onSwipe(el, handler) {
+  let x0 = 0, y0 = 0, t0 = 0, active = false;
+  el.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { active = false; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); active = true;
+  }, { passive: true });
+  el.addEventListener('touchend', e => {
+    if (!active) return; active = false;
+    const t = e.changedTouches[0];
+    if (Date.now() - t0 > 800) return;
+    const dir = C.swipeDirection(t.clientX - x0, t.clientY - y0);
+    if (dir) handler(dir);
+  }, { passive: true });
+}
+onSwipe($('#weekStrip'), dir => moveWeek(dir));
+onSwipe(view, dir => { if (ui.tab === 'diary' && !sheet.open) selectDay(C.addDays(ui.date, dir), { animate: 0 }); });
+
 // ---------- boot ----------
 applyTheme();
 render();
@@ -1003,3 +1111,4 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 // Exposed for tests/debugging.
 window.FuelLog = { get state() { return S; }, core: C, act, ui, render };
+

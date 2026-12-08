@@ -8,6 +8,8 @@ All personal data (diary, weigh-ins, notes, settings) is stored in the browser's
 
 ## Features
 
+- **Day selection (MyFitnessPal style)**: a large left-aligned "Today ▾" title that opens a month calendar sheet, a Sunday to Saturday week strip of check circles (filled with a check on days with food logged, outlined when empty, a tiny dot above today's letter, a subtle highlight on the selected day), ‹ › arrows or a swipe on the strip to move a week, and a swipe on the diary to move one day. A flame with the logging streak sits to the right of the strip. A quiet navy theme is the default (light available in Settings).
+- **Compact diary**: a Calories card (eaten / goal, left, thin blue bar) and a separate Macros card (Carbs, Fat, Protein with thin bars), Protein ideas collapsed, and meal cards with an icon, a ••• menu and a pill Log button. Secondary tools (Quick add calories, Copy yesterday's day, Paste assistant link, Import day, Share day, Sync) live in the ⋯ menu at the top right. Smaller type overall (14 px body, 12 px secondary).
 - **Diary**: Breakfast, Lunch, Dinner and Snacks for any date. Add, edit, delete, change servings, move an entry to another meal or another day. Copy one meal or the whole day from yesterday, or copy a meal to another day. Undo after deletes and moves.
 - **Goals**: calories, protein, carbs and fat with a calorie ring, macro bars, what's left, and flags for days under the calorie or protein floor. Editable in Settings.
 - **Food search**: Open Food Facts (branded and packaged foods), USDA FoodData Central (generic foods with common portions), barcode lookup with the camera (`BarcodeDetector`) or by typing the number, plus My Foods, Recent, Frequent and Recipes. Quick add for calories and macros.

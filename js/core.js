@@ -367,7 +367,7 @@ export function parsePayloadText(text) {
 export function emptyState() {
   return {
     version: 1,
-    settings: { goals: { ...DEFAULT_GOALS }, addExercise: false, theme: 'auto' },
+    settings: { goals: { ...DEFAULT_GOALS }, addExercise: false, theme: 'dark' },
     days: {}, foods: {}, recipes: {}, weights: [], appliedLinks: [], seedVersion: 0,
   };
 }
@@ -434,4 +434,53 @@ export function makeBackup(state) {
 /** Upsert a weigh-in (one per date). */
 export function setWeight(state, date, lb) {
   state.weights = sortWeights([...(state.weights || []).filter(w => w.date !== date), ...(num(lb) > 0 ? [{ date, lb: round1(lb) }] : [])]);
+}
+
+// ---------- calendar ----------
+/** Month grid for a calendar picker, weeks starting Sunday. Returns array of weeks, each 7 cells: 'YYYY-MM-DD' or null. */
+export function monthGrid(year, month /* 0-based */) {
+  const first = new Date(year, month, 1, 12);
+  const lead = first.getDay(); // Sun=0
+  const daysInMonth = new Date(year, month + 1, 0, 12).getDate();
+  const cells = Array(lead).fill(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(`${year}-${pad(month + 1)}-${pad(d)}`);
+  while (cells.length % 7) cells.push(null);
+  const weeks = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  return weeks;
+}
+/** Shift a (year, month) pair by n months. */
+export function shiftMonth(year, month, n) {
+  const d = new Date(year, month + n, 1, 12);
+  return { year: d.getFullYear(), month: d.getMonth() };
+}
+export function monthTitle(year, month) {
+  return new Date(year, month, 1, 12).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+/** Decide whether a touch gesture is a horizontal day swipe. Returns -1 (previous day), +1 (next day) or 0. */
+export function swipeDirection(dx, dy, { minX = 60, ratio = 1.5 } = {}) {
+  if (Math.abs(dx) < minX || Math.abs(dx) < Math.abs(dy) * ratio) return 0;
+  return dx < 0 ? 1 : -1; // swipe left -> next day, swipe right -> previous day
+}
+/** The Sunday on or before key (weeks start Sunday). */
+export function sundayOf(key) {
+  const d = parseKey(key);
+  return addDays(key, -d.getDay());
+}
+/** The 7 date keys Sunday..Saturday of the week containing key. */
+export function weekDays(key) {
+  const s = sundayOf(key);
+  return Array.from({ length: 7 }, (_, i) => addDays(s, i));
+}
+/** "December 2026" for the week shown: the month holding most of the 7 days. */
+export function weekMonthTitle(days) {
+  const counts = new Map();
+  for (const k of days) { const m = k.slice(0, 7); counts.set(m, (counts.get(m) || 0) + 1); }
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0];
+  const [y, m] = best.split('-').map(Number);
+  return monthTitle(y, m - 1);
+}
+/** True if the day has any food entries. */
+export function dayHasEntries(days, key) {
+  return !!days?.[key] && (days[key].entries || []).length > 0;
 }
