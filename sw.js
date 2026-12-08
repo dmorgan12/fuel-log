@@ -1,5 +1,5 @@
 // Fuel Log service worker: app shell works offline. Food APIs always go to the network.
-const VERSION = 'fuel-log-v4';
+const VERSION = 'fuel-log-v5';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/core.js', 'js/seed.js', 'js/api.js',
@@ -9,7 +9,7 @@ const SHELL = [
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)));
   // First install activates right away; updates wait for the user to tap Reload.
-  if (!self.registration.active) self.skipWaiting();
+  self.skipWaiting();
 });
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
