@@ -15,13 +15,23 @@ async function getJSON(url, { timeout = 12000 } = {}) {
   try {
     const r = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
     if (r.status === 429) throw new Error('Rate limited. Try again in a bit.');
-    if (!r.ok) throw new Error(`Search failed (${r.status}).`);
+    if (!r.ok) { const e = new Error(`Search failed (${r.status}). The food database may be busy; try again.`); e.status = r.status; throw e; }
     return await r.json();
   } catch (e) {
     if (e.name === 'AbortError') throw new Error('Search timed out.');
-    if (!navigator.onLine) throw new Error('You are offline. My Foods and Recent still work.');
+    if (!e.status && typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('You are offline. My Foods and Recent still work.');
     throw e;
   } finally { clearTimeout(t); }
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** One retry for transient upstream errors (these free APIs sometimes return 400/5xx briefly). */
+async function getJSONRetry(url, opts) {
+  try { return await getJSON(url, opts); }
+  catch (e) {
+    if (e.status && e.status !== 429 && (e.status >= 500 || e.status === 400 || e.status === 403)) { await sleep(900); return getJSON(url, opts); }
+    throw e;
+  }
 }
 
 /** Convert an Open Food Facts product to a food (base serving = label serving if known, else 100 g). */
@@ -52,19 +62,26 @@ export function offToFood(p) {
   } else return null;
   if (!food.kcal && (food.protein || food.carbs || food.fat)) food.kcal = kcalFromMacros(food.protein, food.carbs, food.fat);
   for (const k of ['kcal', 'protein', 'carbs', 'fat']) food[k] = round1(food[k]);
-  return { id: 'off-' + p.code, name, brand: (p.brands || '').split(',')[0].trim(), source: 'off', barcode: p.code, ...food };
+  const brands = Array.isArray(p.brands) ? p.brands.join(',') : (p.brands || '');
+  return { id: 'off-' + p.code, name, brand: brands.split(',')[0].replace(/^[a-z]{2}:/, '').trim(), source: 'off', barcode: p.code, ...food };
 }
 
 export async function searchOFF(q) {
   const url = `${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=25&fields=${OFF_FIELDS}`;
-  const d = await getJSON(url, { timeout: 15000 });
-  return (d.products || []).map(offToFood).filter(Boolean);
+  try {
+    const d = await getJSONRetry(url, { timeout: 15000 });
+    return (d.products || []).map(offToFood).filter(Boolean);
+  } catch (e) {
+    // Fallback: Open Food Facts' newer search service.
+    const d = await getJSON(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=25&fields=${OFF_FIELDS}`, { timeout: 15000 }).catch(() => { throw e; });
+    return (d.hits || []).map(offToFood).filter(Boolean);
+  }
 }
 
 export async function lookupBarcode(code) {
   const c = String(code).replace(/\D/g, '');
   if (c.length < 6) throw new Error('That barcode looks too short.');
-  const d = await getJSON(`${OFF}/api/v2/product/${c}.json?fields=${OFF_FIELDS}`);
+  const d = await getJSONRetry(`${OFF}/api/v2/product/${c}.json?fields=${OFF_FIELDS}`);
   if (d.status !== 1 || !d.product) return null;
   return offToFood({ ...d.product, code: c });
 }
@@ -103,6 +120,6 @@ export function usdaToFood(f) {
 
 export async function searchUSDA(q, key = USDA_DEMO_KEY) {
   const url = `https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(key || USDA_DEMO_KEY)}&query=${encodeURIComponent(q)}&pageSize=25&dataType=${encodeURIComponent('Survey (FNDDS),SR Legacy,Foundation')}`;
-  const d = await getJSON(url);
+  const d = await getJSONRetry(url);
   return (d.foods || []).map(usdaToFood);
 }

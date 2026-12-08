@@ -1,5 +1,5 @@
 // Fuel Log service worker: app shell works offline. Food APIs always go to the network.
-const VERSION = 'fuel-log-v1';
+const VERSION = 'fuel-log-v2';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/core.js', 'js/seed.js', 'js/api.js',

@@ -66,6 +66,7 @@ function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 const n0 = v => Math.round(C.num(v)).toLocaleString('en-US');
 const g1 = v => { const x = C.num(v); return Math.abs(x) < 10 ? String(Math.round(x * 10) / 10) : String(Math.round(x)); };
 function macrosMini(t) { return `<span class="macros-mini"><span class="p">P ${g1(t.protein)}</span> · <span class="c">C ${g1(t.carbs)}</span> · <span class="f">F ${g1(t.fat)}</span></span>`; }
+const lb1 = v => (Math.round(C.num(v) * 10) / 10).toFixed(1);
 const estBadge = x => (x?.estimate ? '<span class="est">est</span>' : '');
 let toastTimer;
 function toast(msg, action) {
@@ -224,7 +225,7 @@ function renderDiary() {
 
   // Weight for this date
   const w = S.weights.find(x => x.date === ui.date);
-  html += `<div class="card"><div class="row between"><h3 style="margin:0">Weigh-in</h3>${w ? `<span class="small muted">${g1(w.lb)} lb saved</span>` : ''}</div>
+  html += `<div class="card"><div class="row between"><h3 style="margin:0">Weigh-in</h3>${w ? `<span class="small muted">${lb1(w.lb)} lb saved</span>` : ''}</div>
     <div class="row" style="margin-top:8px"><input type="number" inputmode="decimal" step="0.1" id="wIn" placeholder="lb" value="${w ? w.lb : ''}"><button class="btn primary" data-act="saveWeight">Save</button></div></div>`;
 
   // Notes
@@ -378,7 +379,7 @@ function weightChart(trend, days = 60) {
   const y = v => pt + (1 - (v - lo) / (hi - lo)) * (H - pt - pb);
   const ticks = [lo, (lo + hi) / 2, hi];
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Weight trend">
-    ${ticks.map(t => `<line class="axis" x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}"/><text class="lbl" x="2" y="${y(t) + 3}">${g1(t)}</text>`).join('')}
+    ${ticks.map(t => `<line class="axis" x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}"/><text class="lbl" x="2" y="${y(t) + 3}">${Math.round(t * 10) / 10}</text>`).join('')}
     <text class="lbl" x="${pl}" y="${H - 6}">${C.friendlyDate(from)}</text><text class="lbl" x="${W - pr}" y="${H - 6}" text-anchor="end">Today</text>
     ${pts.map(p => `<circle class="pt" cx="${x(p.date)}" cy="${y(p.lb)}" r="3"/>`).join('')}
     <polyline class="avg" points="${pts.map(p => `${x(p.date)},${y(p.avg)}`).join(' ')}"/></svg>`;
@@ -410,18 +411,18 @@ function renderProgress() {
   const w = C.weekSummary(S, monday);
   const g = goals();
   let html = `<div class="card"><div class="row between"><h3 style="margin:0">Weight</h3><span class="small muted">${last ? `${C.friendlyDate(last.date)}` : ''}</span></div>
-    <div class="stats" style="margin:10px 0"><div><b class="num">${last ? g1(last.lb) : '–'}</b><span>Latest lb</span></div><div><b class="num">${last ? last.avg.toFixed(1) : '–'}</b><span>7-day avg</span></div>
+    <div class="stats" style="margin:10px 0"><div><b class="num">${last ? lb1(last.lb) : '–'}</b><span>Latest lb</span></div><div><b class="num">${last ? last.avg.toFixed(1) : '–'}</b><span>7-day avg</span></div>
     <div><b class="num">${wk == null ? '–' : (wk > 0 ? '+' : '') + wk.toFixed(1)}</b><span>Week change</span></div></div>
     ${weightChart(trend)}
     <div class="grid2" style="margin-top:8px"><input type="date" id="pwDate" value="${today}"><div class="row"><input type="number" inputmode="decimal" step="0.1" id="pwLb" placeholder="lb"><button class="btn primary" data-act="pSaveWeight">Save</button></div></div>
-    <div class="list" style="margin-top:8px">${[...trend].reverse().slice(0, 8).map(p => `<div class="item" style="cursor:default"><span class="grow small">${esc(C.friendlyDate(p.date))}</span><span class="num">${g1(p.lb)} lb</span><span class="small muted num" style="width:76px;text-align:right">avg ${p.avg.toFixed(1)}</span><button class="icon-btn" data-act="delWeight" data-date="${p.date}" aria-label="Delete">✕</button></div>`).join('')}</div></div>`;
+    <div class="list" style="margin-top:8px">${[...trend].reverse().slice(0, 8).map(p => `<div class="item" style="cursor:default"><span class="grow small">${esc(C.friendlyDate(p.date))}</span><span class="num">${lb1(p.lb)} lb</span><span class="small muted num" style="width:76px;text-align:right">avg ${p.avg.toFixed(1)}</span><button class="icon-btn" data-act="delWeight" data-date="${p.date}" aria-label="Delete">✕</button></div>`).join('')}</div></div>`;
   html += `<div class="card"><h3>Streaks</h3><div class="stats"><div><b class="num">${sk.logging}</b><span>Days logged</span></div><div><b class="num">${sk.proteinFloor}</b><span>Protein ≥ ${n0(g.proteinFloor)} g</span></div><div><b class="num">${sk.weighIn}</b><span>Weigh-ins</span></div></div></div>`;
   html += `<div class="card" id="weekCard"><div class="row between"><button class="icon-btn" data-act="wk" data-d="-1" aria-label="Previous week">‹</button>
     <h3 style="margin:0;text-align:center">${ui.weekOffset === 0 ? 'This week' : ui.weekOffset === -1 ? 'Last week' : 'Week of ' + esc(C.friendlyDate(monday))}<div class="tiny muted">${esc(C.friendlyDate(w.monday))} – ${esc(C.friendlyDate(w.sunday))}</div></h3>
     <button class="icon-btn" data-act="wk" data-d="1" ${ui.weekOffset >= 0 ? 'disabled' : ''} aria-label="Next week">›</button></div>
     <div class="stats" style="margin:10px 0"><div><b class="num">${n0(w.avgKcal)}</b><span>Avg kcal</span></div><div><b class="num">${n0(w.avgProtein)}</b><span>Avg protein g</span></div><div><b class="num">${w.proteinGoalDays}/${w.daysLogged}</b><span>Protein goal days</span></div>
     <div><b class="num">${w.proteinFloorDays}/${w.daysLogged}</b><span>Protein floor days</span></div><div><b class="num">${w.weightAvg != null ? w.weightAvg.toFixed(1) : '–'}</b><span>Avg weight</span></div><div><b class="num">${w.weightChange != null ? (w.weightChange > 0 ? '+' : '') + w.weightChange.toFixed(1) : '–'}</b><span>vs prior week</span></div></div>
-    ${w.rows.map(r => `<div class="wk-row"><span>${C.parseKey(r.date).toLocaleDateString('en-US', { weekday: 'short' })} ${C.parseKey(r.date).getDate()}</span><span class="muted small">${r.logged ? (r.underKcalFloor ? '<span style="color:var(--warn)">under kcal floor</span>' : '') : 'not logged'}${r.exerciseMin ? ` · ${g1(r.exerciseMin)} min` : ''}</span><span class="num right">${r.logged ? n0(r.kcal) : ''}</span><span class="num right" style="color:${r.proteinHit ? 'var(--ok)' : r.logged && !r.proteinFloorHit ? 'var(--warn)' : 'inherit'}">${r.logged ? n0(r.protein) + 'g' : ''}</span></div>`).join('')}
+    ${w.rows.map(r => `<div class="wk-row"><span>${C.parseKey(r.date).toLocaleDateString('en-US', { weekday: 'short' })} ${C.parseKey(r.date).getDate()}</span><span class="muted small">${r.logged ? (r.underKcalFloor && r.date !== today ? '<span style="color:var(--warn)">under kcal floor</span>' : '') : 'not logged'}${r.exerciseMin ? ` · ${g1(r.exerciseMin)} min` : ''}</span><span class="num right">${r.logged ? n0(r.kcal) : ''}</span><span class="num right" style="color:${r.proteinHit ? 'var(--ok)' : r.logged && !r.proteinFloorHit ? 'var(--warn)' : 'inherit'}">${r.logged ? n0(r.protein) + 'g' : ''}</span></div>`).join('')}
     <div class="row" style="margin-top:10px"><button class="btn sm" data-act="copyWeek">Copy summary</button></div></div>`;
   html += `<div class="card"><h3>Calories, last 14 days</h3>${intakeChart()}<div class="tiny muted">Dashed line: goal. Solid line: floor.</div></div>`;
   view.innerHTML = html;
@@ -751,12 +752,12 @@ const act = {
   exPreset(b) { $('#exT').value = b.dataset.t; if (b.dataset.m && !$('#exM').value) $('#exM').value = b.dataset.m; },
   saveWeight() {
     const v = C.num($('#wIn').value, 0); if (!(v > 50 && v < 800)) return toast('Enter a weight in lb');
-    C.setWeight(S, ui.date, v); save(); renderDiary(); toast(`Saved ${g1(v)} lb`);
+    C.setWeight(S, ui.date, v); save(); renderDiary(); toast(`Saved ${lb1(v)} lb`);
   },
   pSaveWeight() {
     const d = $('#pwDate').value, v = C.num($('#pwLb').value, 0);
     if (!C.isDateKey(d) || !(v > 50 && v < 800)) return toast('Enter a date and weight');
-    C.setWeight(S, d, v); save(); renderProgress(); toast(`Saved ${g1(v)} lb`);
+    C.setWeight(S, d, v); save(); renderProgress(); toast(`Saved ${lb1(v)} lb`);
   },
   delWeight(b) { snapshot(); C.setWeight(S, b.dataset.date, 0); save(); renderProgress(); toast('Deleted', { label: 'Undo', fn: undo }); },
   wk(b) { ui.weekOffset = Math.min(0, ui.weekOffset + +b.dataset.d); renderProgress(); },
