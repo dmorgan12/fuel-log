@@ -508,7 +508,8 @@ function renderSettings() {
     <div class="card"><h3>USDA search key (optional)</h3><input type="text" id="sKey" placeholder="DEMO_KEY" value="${esc(S.settings.usdaKey || '')}" autocomplete="off">
     <div class="tiny muted" style="margin-top:6px">The shared demo key allows only a few searches per hour. A free personal key from fdc.nal.usda.gov removes that limit. It stays on this device.</div></div>
     <div class="card"><h3>Assistant sync</h3>
-    <div class="small">${S.settings.syncGistId ? `On · inbox …${esc(S.settings.syncGistId.slice(-6))}` : 'Off. Open the setup link from your assistant to turn it on.'}</div>
+    <div class="small">${S.settings.syncGistId ? `On · inbox …${esc(S.settings.syncGistId.slice(-6))}` : 'Off. Paste your sync code or setup link below, then tap Turn on.'}</div>
+    ${S.settings.syncGistId ? '' : '<input type="text" id="sSync" placeholder="Sync code or setup link" autocomplete="off" autocapitalize="off" style="margin-top:8px"><button class="btn sm primary" style="margin-top:8px" data-act="syncFromInput">Turn on</button>'}
     <div class="tiny muted" id="syncStat" style="margin-top:4px">${esc(syncStatus.text)}</div>
     ${S.settings.syncGistId ? '<div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" data-act="syncNow">Sync now</button><button class="btn sm danger" data-act="syncOff">Turn off</button></div>' : ''}</div>
     <button class="btn primary block" data-act="saveSettings">Save settings</button>
@@ -737,6 +738,8 @@ const act = {
     }
     if (!text) { try { text = await clip.readText(); } catch (_) { return act.importDay(); } }
     if (!text.trim()) return toast('Clipboard is empty. Copy the link first.');
+    const syncId = /#sync=/.test(text) ? SYNC.parseGistRef(text.match(/#sync=[0-9a-f]+/i)[0]) : null;
+    if (syncId) { S.settings.syncGistId = syncId; save(); render(); toast('Assistant sync is on'); return syncInbox({ quiet: true, force: true }); }
     const found = text.match(/https?:\/\/[^\s"'<>]*#add=[A-Za-z0-9_\-=]+/) || text.match(/#add=[A-Za-z0-9_\-=]+/);
     const candidate = found ? found[0] : text;
     try {
@@ -896,6 +899,11 @@ const act = {
   confirmSync(b) {
     S.settings.syncGistId = b.dataset.id; save(); closeSheet(); render();
     toast('Assistant sync is on'); syncInbox({ quiet: true, force: true });
+  },
+  syncFromInput() {
+    const id = SYNC.parseGistRef(($('#sSync')?.value || '').trim());
+    if (!id) return toast("That doesn't look like a sync code");
+    S.settings.syncGistId = id; save(); render(); toast('Assistant sync is on'); syncInbox({ quiet: true, force: true });
   },
   syncNow() { syncInbox({ force: true }); },
   syncOff() { if (!confirm('Turn off assistant sync? Nothing already logged is removed.')) return; delete S.settings.syncGistId; save(); render(); toast('Assistant sync is off'); },
