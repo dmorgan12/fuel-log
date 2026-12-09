@@ -1,9 +1,9 @@
 // Fuel Log service worker: app shell works offline. Food APIs always go to the network.
-const VERSION = 'fuel-log-v6';
+const VERSION = 'fuel-log-v7';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/core.js', 'js/seed.js', 'js/api.js',
-  'js/scanner.js', 'js/sync.js', 'vendor/zxing-wasm/zxing-reader.js', 'vendor/zxing-wasm/share.js', 'vendor/zxing-wasm/zxing_reader.wasm',
+  'js/scanner.js', 'js/sync.js', 'js/features.js', 'js/charts.js', 'vendor/zxing-wasm/zxing-reader.js', 'vendor/zxing-wasm/share.js', 'vendor/zxing-wasm/zxing_reader.wasm',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 self.addEventListener('install', e => {

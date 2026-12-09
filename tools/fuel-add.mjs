@@ -8,6 +8,13 @@
 //   echo '{...}' | node tools/fuel-add.mjs
 //   node tools/fuel-add.mjs --list          # show inbox
 //   node tools/fuel-add.mjs --dry-run ...   # print what would be sent, don't write
+// Training (optional, can be combined with food or sent alone):
+//   --exercise '{"name":"Chopping wood","minutes":40,"kcal":405}'   (or an array)  -> Today's Exercise section
+//   --workout  '{"title":"EH Session #4","details":"...","minutes":35,"kcal":380,"session":"4","zones":[5,20,8,2,0]}'
+//   --run      '{"miles":3.1,"minutes":29,"kcal":330,"zones":[2,18,9,0,0]}'
+//   --lift     '{"name":"Barbell front squat","weight":135,"reps":8,"sets":3}'
+//   --weight   201.4
+//   --shift    on|off
 // Options: --id <unique id> (default: random), --gist <id> (default: from $FUEL_INBOX_FILE or /home/box/agent-data/fuel-log-sync.txt)
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
@@ -45,7 +52,7 @@ function readStdin() {
 
 try {
   const id = gistId();
-  const current = readInbox(id);
+  const current = flag('dry-run') ? '{}' : readInbox(id);
   if (flag('list')) {
     const list = SYNC.parseInbox(current);
     for (const p of list) console.log(`${p.createdAt || '?'}  ${p.id}  ${p.date || 'today'} ${p.meal || ''}  ${(p.items || []).map(i => i.name).join(', ')}`);
@@ -56,14 +63,21 @@ try {
   if (opt('json')) payload = JSON.parse(opt('json'));
   else if (opt('items')) payload = { items: JSON.parse(opt('items')) };
   else if (!process.stdin.isTTY) { const t = readStdin().trim(); if (t) payload = C.parsePayloadText(t); }
-  if (!payload) throw new Error('Nothing to add. Give --items, --json, or pipe JSON.');
+  const extra = ['exercise', 'workout', 'run', 'lift'].filter(k => opt(k) != null);
+  if (!payload && (extra.length || opt('weight') != null || opt('shift') != null)) payload = {};
+  if (!payload) throw new Error('Nothing to add. Give --items, --json, --exercise/--workout/--run/--lift/--weight, or pipe JSON.');
+  const asObj = (k) => { const v = opt(k); try { return JSON.parse(v); } catch { throw new Error(`--${k} must be JSON, e.g. --${k} '{"...":...}'`); } };
+  for (const k of extra) { const v = asObj(k); payload[k] = Array.isArray(payload[k]) ? payload[k].concat(Array.isArray(v) ? v : [v]) : payload[k] ? [payload[k], ...(Array.isArray(v) ? v : [v])] : v; }
+  if (opt('weight') != null) payload.weight = Number(opt('weight'));
+  if (opt('shift') != null) payload.shift = !/^(off|false|0|no)$/i.test(opt('shift'));
   if (opt('date')) payload.date = opt('date');
   if (opt('meal')) payload.meal = opt('meal');
   payload.id = opt('id') || payload.id || `bot-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${randomUUID().slice(0, 8)}`;
   // Validate with the app's own rules before sending.
   const norm = C.normalizePayload(payload);
   const next = SYNC.appendToInbox(current, payload);
-  const summary = norm.groups.map(g => `${g.date} ${g.meal}: ${g.items.map(i => `${i.name} (${Math.round(C.lineTotals(i).kcal)} kcal)`).join(', ')}`).join(' | ');
+  const summary = norm.groups.map(g => `${g.date} ${g.meal}: ${[...g.items.map(i => `${i.name} (${Math.round(C.lineTotals(i).kcal)} kcal)`), ...g.exercise.map(x => `exercise ${x.type} ${x.minutes ? x.minutes + ' min ' : ''}${x.kcal ? x.kcal + ' kcal' : ''}`.trim())].join(', ')}`).join(' | ')
+    + (() => { const t = norm.training || {}; const bits = [...(t.workouts || []).map(w => `workout "${w.title}"`), ...(t.runs || []).map(r => `run ${r.miles} mi`), ...(t.lifts || []).map(l => `lift ${l.name} ${l.weight}x${l.reps}`), ...(t.weights || []).map(w => `weight ${w.lb} lb`), ...(t.shift ? [`shift ${t.shift.on ? 'on' : 'off'}`] : [])]; return bits.length ? ' | ' + bits.join(', ') : ''; })();
   if (flag('dry-run')) { console.log(`DRY RUN would add ${payload.id}: ${summary}`); process.exit(0); }
   gh(['api', '-X', 'PATCH', `gists/${id}`, '--input', '-'], JSON.stringify({ files: { [SYNC.INBOX_FILE]: { content: next } } }));
   const n = SYNC.parseInbox(next).length;

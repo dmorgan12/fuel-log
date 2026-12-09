@@ -111,7 +111,7 @@ try {
   ok((await bubbles()).includes(pick), 'strip follows calendar pick');
 
   // add food view keeps the selected date
-  await page.click('#tabs [data-tab=add]');
+  await page.click('#tabs .fab');
   ok(await page.isVisible('#weekBar') && (await bubbles()).includes(pick), 'week strip shown on Add food with same day');
   await page.click('#tabs [data-tab=progress]');
   ok(await page.isHidden('#weekBar') && (await page.textContent('#viewTitle')) === 'Progress', 'Progress shows its title, no strip');

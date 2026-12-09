@@ -63,7 +63,7 @@ try {
 
     // Stub product lookup so the test doesn't depend on Open Food Facts.
     await page.route(/openfoodfacts\.org/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 1, code: '5901234123457', product: { code: '5901234123457', product_name: 'Test Bar', brands: 'Test', serving_size: '1 bar', nutriments: { 'energy-kcal_serving': 210, proteins_serving: 10, carbohydrates_serving: 20, fat_serving: 9 } } }) }));
-    await page.click('#tabs [data-tab=add]');
+    await page.click('#tabs .fab');
     await page.click('[data-act=scan]');
     await page.waitForSelector('#scanVid');
     await page.waitForFunction(() => /Test Bar|Not found|Lookup failed/.test(document.querySelector('#sheetBody')?.textContent || ''), null, { timeout: 45000 }).catch(() => {});
@@ -89,7 +89,7 @@ try {
     const page = await ctx.newPage();
     await page.goto(base); await page.waitForSelector('.kcard');
     await page.evaluate(() => { window.__deny = true; });
-    await page.click('#tabs [data-tab=add]'); await page.click('[data-act=scan]');
+    await page.click('#tabs .fab'); await page.click('[data-act=scan]');
     await page.waitForFunction(() => /blocked/.test(document.querySelector('#scanMsg')?.textContent || ''), null, { timeout: 10000 });
     ok(true, 'permission denial shows a helpful message');
     ok(await page.isVisible('#bcIn'), 'manual barcode entry still available');

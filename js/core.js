@@ -1,3 +1,4 @@
+import { extractTraining, hasTraining, applyTraining, ensureCollections } from './features.js';
 // Fuel Log core logic: pure functions only (no DOM), so they can be unit-tested in Node.
 
 export const MEALS = ['breakfast', 'lunch', 'dinner', 'snacks'];
@@ -309,6 +310,10 @@ export function hashString(s) {
  * Item values (kcal, protein, carbs, fat) are PER SERVING; servings defaults to 1.
  * Returns {groups:[{date, meal, items:[normalized entries]}], id, note?}
  */
+function hasTrainingFields(g) {
+  return !!(g && (g.workout || g.workouts || g.lift || g.lifts || g.run || g.runs || g.weight != null || g.shift != null));
+}
+
 export function normalizePayload(input, { today = dateKey(), now = new Date() } = {}) {
   let p = input;
   if (typeof p === 'string') p = parsePayloadText(p);
@@ -320,7 +325,7 @@ export function normalizePayload(input, { today = dateKey(), now = new Date() } 
     const date = resolveDate(g.date, today);
     const defMeal = normalizeMeal(g.meal) || mealForTime(now);
     const items = Array.isArray(g.items) ? g.items : [];
-    if (!items.length && !g.note && g.water == null && !g.exercise) throw new Error('No items.');
+    if (!items.length && !g.note && g.water == null && !g.exercise && !hasTrainingFields(g)) throw new Error('No items.');
     const out = items.map((it, i) => {
       if (!it || typeof it !== 'object') throw new Error(`Item ${i + 1} is not an object.`);
       const name = String(it.name || '').trim().slice(0, 120);
@@ -343,13 +348,13 @@ export function normalizePayload(input, { today = dateKey(), now = new Date() } 
       };
     });
     const exercise = (Array.isArray(g.exercise) ? g.exercise : g.exercise ? [g.exercise] : []).map(x => ({
-      type: String(x.type || 'Exercise').slice(0, 60), minutes: num(x.minutes), kcal: num(x.kcal),
+      type: String(x.type || x.name || 'Exercise').slice(0, 60), minutes: num(x.minutes), kcal: num(x.kcal ?? x.calories),
     }));
     groups.push({ date, meal: defMeal, items: out, note: g.note ? String(g.note).slice(0, 2000) : '',
       water: g.water == null ? null : num(g.water), exercise });
   }
   const id = String(p?.id || hashString(JSON.stringify(input)));
-  return { groups, id };
+  return { groups, id, training: extractTraining(p, resolveDate, today) };
 }
 
 /** Accept raw JSON, a base64url string, or a full link containing #add=... */
@@ -367,8 +372,9 @@ export function parsePayloadText(text) {
 export function emptyState() {
   return {
     version: 1,
-    settings: { goals: { ...DEFAULT_GOALS }, addExercise: false, theme: 'dark' },
+    settings: { goals: { ...DEFAULT_GOALS }, addExercise: false, theme: 'dark', exerciseDefaultV2: true },
     days: {}, foods: {}, recipes: {}, weights: [], appliedLinks: [], seedVersion: 0,
+    savedMeals: [], favorites: [], workouts: [], lifts: [], runs: [],
   };
 }
 export function getDay(state, key) {
@@ -379,7 +385,7 @@ export function getDay(state, key) {
 }
 export function pruneDay(state, key) {
   const d = state.days[key];
-  if (d && !d.entries.length && !d.exercise.length && !d.water && !d.note) delete state.days[key];
+  if (d && !d.entries.length && !d.exercise.length && !d.water && !d.note && !d.shift) delete state.days[key];
 }
 
 /** Apply a normalized payload to state. Returns number of items added. */
@@ -393,6 +399,7 @@ export function applyPayload(state, payload, { synced = false } = {}) {
     for (const x of g.exercise) day.exercise.push({ id: uid('x'), ...x });
     pruneDay(state, g.date);
   }
+  if (payload.training) applyTraining(state, payload.training, setWeight);
   if (payload.id) {
     state.appliedLinks = [...(state.appliedLinks || []).filter(x => x !== payload.id), payload.id].slice(-3000);
   }
@@ -425,6 +432,7 @@ export function validateBackup(obj) {
   st.weights = sortWeights(s.weights || []);
   st.appliedLinks = Array.isArray(s.appliedLinks) ? s.appliedLinks : [];
   st.seedVersion = num(s.seedVersion);
+  for (const k of ['savedMeals', 'favorites', 'workouts', 'lifts', 'runs']) st[k] = Array.isArray(s[k]) ? s[k] : [];
   return st;
 }
 export function makeBackup(state) {

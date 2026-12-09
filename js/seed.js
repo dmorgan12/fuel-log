@@ -1,7 +1,7 @@
 // Seed foods and recipes. Nutrition data only (published label / restaurant / USDA values).
 // Values are PER ONE base serving. altServings multiply the base serving.
 
-export const SEED_VERSION = 1;
+export const SEED_VERSION = 2;
 
 export const SEED_FOODS = [
   { id: 'seed-egg-large', name: 'Egg, large', brand: 'Whole, cooked', serving: '1 large egg (50 g)', kcal: 72, protein: 6.3, carbs: 0.4, fat: 4.8, note: 'USDA' },
@@ -40,9 +40,45 @@ export const SEED_RECIPES = [
     servings: 1,
     servingLabel: '1 cookie',
     estimate: true,
-    note: '92 kcal per cookie is known. Carbs, fat and protein are an estimate.',
+    note: 'Per cookie: 92 kcal, 13 g carbs, 4 g fat, 1 g protein (macros estimate).',
     ingredients: [
-      { name: 'Raisin cookie, per cookie (estimate)', serving: '1 cookie', servings: 1, kcal: 92, protein: 1, carbs: 14, fat: 3.5 },
+      { name: 'Raisin cookie, per cookie (estimate)', serving: '1 cookie', servings: 1, kcal: 92, protein: 1, carbs: 13, fat: 4 },
     ],
   },
+];
+
+const item = (name, brand, serving, kcal, protein, carbs, fat) => ({ name, brand, serving, servings: 1, kcal, protein, carbs, fat });
+
+export const SEED_SAVED_MEALS = [
+  { id: 'sm-usual-breakfast', name: 'Usual breakfast', meal: 'breakfast', items: [
+    item('Eggs, large', 'Whole, cooked', '4 large eggs', 286, 24, 2, 19),
+    item('Coffee with 1¾ Tbsp cane sugar', '', '1 coffee + 1¾ Tbsp sugar', 86, 0, 21, 0),
+  ] },
+  { id: 'sm-cfa-usual', name: 'CFA usual', meal: 'lunch', items: [
+    item('Grilled Nuggets, 12 ct', 'Chick-fil-A', '12 ct (142 g)', 200, 38, 2, 4.5),
+    item('Grilled Chicken Sandwich, lettuce wrap (filet only)', 'Chick-fil-A', '1 grilled filet (84 g)', 110, 21, 1, 2),
+    item('Honey Mustard Sauce', 'Chick-fil-A', '1 packet (28 g)', 50, 0, 11, 0),
+  ] },
+  { id: 'sm-yogurt-bowl', name: 'Yogurt bowl', meal: 'breakfast', items: [
+    item('Plain nonfat Greek yogurt', '', '4/5 cup', 105, 18, 7, 0.5),
+    item('Honey', '', '2 Tbsp', 128, 0, 34, 0),
+    item('Granola', '', '1/4 cup', 130, 3, 20, 5),
+  ] },
+];
+
+// Favorites: references to saved foods / recipes, grouped (Home recipes, Chick-fil-A).
+export const SEED_FAVORITES = [
+  { id: 'fav-lizzies-bread', foodId: 'recipe-lizzies-bread', group: 'Home recipes' },
+  { id: 'fav-raisin-cookie', foodId: 'recipe-raisin-cookie', group: 'Home recipes' },
+  { id: 'fav-cfa-nuggets', foodId: 'seed-cfa-grilled-nuggets-12', group: 'Chick-fil-A' },
+  { id: 'fav-cfa-filet', foodId: 'seed-cfa-grilled-filet', group: 'Chick-fil-A' },
+  { id: 'fav-cfa-honey-mustard', foodId: 'seed-cfa-honey-mustard', group: 'Chick-fil-A' },
+];
+
+// Lifts from Everyday Heroes Session #1 (Dec 7, 2026). Per-side reps are noted in `load`.
+export const SEED_LIFTS = [
+  { id: 'lift-seed-front-squat', date: '2026-12-07', name: 'Barbell front squat', weight: 135, reps: 8, sets: 1, perSide: false, load: '' },
+  { id: 'lift-seed-cable-pulldown', date: '2026-12-07', name: 'Crossbody cable lat pulldown', weight: 42.5, reps: 8, sets: 1, perSide: true, load: '8 per side' },
+  { id: 'lift-seed-split-squat', date: '2026-12-07', name: 'Goblet Bulgarian split squat', weight: 70, reps: 8, sets: 1, perSide: true, load: '45 lb KB + 25 lb DB, 8 per side' },
+  { id: 'lift-seed-reverse-lunge', date: '2026-12-07', name: 'Front-foot-elevated reverse lunge', weight: 70, reps: 8, sets: 1, perSide: true, load: '45 lb KB + 25 lb DB, 8 per side' },
 ];

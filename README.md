@@ -81,6 +81,18 @@ link = "https://dmorgan12.github.io/fuel-log/#add=" + base64.urlsafe_b64encode(
 
 **iPhone note**: iOS keeps a home-screen web app's storage separate from Safari. A link tapped in a chat opens in Safari. If the user logs in the home-screen app, they tap **Copy for app** on the confirm screen, then **Paste assistant link** in the app. The same JSON can also be pasted with **Import day**.
 
+## Tabs (floating bottom bar)
+
+A floating, translucent pill with **Today**, **Progress**, **Workouts** and **More**, plus a round blue **+** on the right that opens Add food.
+
+- **Today**: the diary. Under the macros card is a subtle **protein pace** line (grams still needed to reach the 180 g floor and the 200 g goal, plus a pace hint based on the time of day between 6:00 and 21:00) and up to 3 one-tap suggestions from your frequent foods. An **Exercise** section lists activities with minutes and kcal burned; add one with **Add exercise**. Burned calories are shown but do **not** raise the calorie limit, so "left" = goal − food. A setting, **Add exercise calories back to my calorie goal**, is off by default. At the bottom are small **On shift** and "workout →" links.
+- **On shift** (24-hour paramedic shifts): a one-tap day tag, also in the ⋯ diary menu. It switches that day to a compact shift view with one-tap saved-meal buttons. A shift day counts for the logging streak if anything at all is logged on it (food, water, note, exercise, workout, weigh-in).
+- **Saved meals**: a meal's ••• menu → **Save … as a saved meal**. Log a saved meal with one tap from Add food → **Saved meals**, from a meal's ••• menu → **Log a saved meal**, or from the shift view. Preloaded: Usual breakfast, CFA usual, Yogurt bowl.
+- **Copy yesterday's meal**: a meal's ••• menu → **Copy … from yesterday**, or swipe right on that meal card.
+- **Favorites**: Add food → **Favorites**, grouped (Home recipes, Chick-fil-A). Preloaded with Lizzie's Bread, the raisin cookie and the Chick-fil-A items. Star any saved food from its sheet.
+- **Progress**: a "This week" overview (Sunday–Saturday average kcal vs goal, average protein, days logged, streak, weight change), then charts each with **Week / Month / 3M / Year**: calories per day vs goal and floor with the average, macros in grams and % of calories vs goal %, calories by meal (donut), days hitting the floors with goal-hit %, protein per day, top foods by calories and by protein, and the weight trend (7-day average, 0.1 lb). A Sunday–Saturday weekly review lists the last 4 weeks. Charts are hand-rolled SVG (`js/charts.js`).
+- **Workouts**: calories burned (today, week, weekly bars), training load (minutes per week), weight (log + 7-day trend), lifts (history per lift, Epley estimated 1RM trend, PRs; preloaded with the Dec 7 front squat, crossbody cable lat pulldown, split squat and reverse lunge), miles run per week with pace, heart-rate zones 1–5 per week and per workout, resting HR and VO₂max, the workout log with a Done checkmark and Everyday Heroes session number, and a workouts-per-week streak. Data comes from manual entry or the assistant inbox. There is no Garmin API.
+
 ## Barcode scanner
 
 **Add food → Scan barcode** opens the rear camera. Browsers with the native `BarcodeDetector` API (Android Chrome and others) use it first. Everywhere else, including iPhone Safari and the iPhone home-screen app, the app loads a bundled copy of [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (ZXing-C++, MIT) from `vendor/zxing-wasm/`. It is downloaded only when the scanner opens, and never from a CDN. A flashlight button appears if the camera supports torch. EAN-13, UPC-A, UPC-E and EAN-8 are read. The camera stops when a code is read, when you cancel or close the sheet, or when the app goes to the background. Typing the barcode number always works.
@@ -112,6 +124,21 @@ echo '{"date":"today","meal":"snacks","items":[{"name":"Cookie","kcal":92}]}' | 
 tools/fuel-add.sh --list        # show what's in the inbox
 tools/fuel-add.sh --dry-run ... # validate and print, don't write
 ```
+Training and exercise fields (all optional; can be sent alone or with food):
+
+```
+tools/fuel-add.sh --date 2026-12-08 --exercise '{"name":"Chopping wood","minutes":40,"kcal":405}'
+tools/fuel-add.sh --date 2026-12-08 --workout '{"title":"EH Session #4","details":"Tempo run ...","session":"4","minutes":35,"kcal":380,"zones":[5,20,8,2,0],"restingHr":52,"vo2max":44}'
+tools/fuel-add.sh --date 2026-12-08 --run '{"miles":3.1,"minutes":29,"kcal":330,"zones":[2,18,9,0,0]}'
+tools/fuel-add.sh --date 2026-12-07 --lift '{"name":"Barbell front squat","weight":135,"reps":8,"sets":3}'
+tools/fuel-add.sh --date 2026-12-08 --weight 200.4
+tools/fuel-add.sh --date 2026-12-08 --shift on
+```
+- `exercise` goes into the day's Exercise section on Today (`name` or `type`, `minutes`, `kcal`).
+- `workout` shows on the Workouts page and as a tiny "workout →" link on Today. Fields: `title`, `details`, `session` (EH session number), `minutes`, `kcal`, `zones` (5 zone minutes, array or `{1:..}`), `restingHr`, `vo2max`, `done`. A workout with the same date and title is updated, not duplicated.
+- `run`: `miles`, `minutes`, `kcal`, `zones`, `title`. `lift`: `name`, `weight` (lb), `reps`, `sets`, `perSide`, `load`. `weight`: body weight in lb. `shift`: `on`/`off`.
+- The same objects can be put in the JSON itself (`--json '{"date":"...","workout":{...}}'`), in quick-add links, or in arrays (`workouts`, `lifts`, `runs`).
+
 Options: `--id <unique id>` (default random), `--gist <id>`. The gist id comes from `$FUEL_INBOX_GIST`, or from `gist_id=` in `/home/box/agent-data/fuel-log-sync.txt` (box only).
 
 ## Backup format

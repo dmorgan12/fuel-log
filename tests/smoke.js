@@ -46,7 +46,7 @@ try {
   ok(Object.keys(s.foods).length >= 12, `seeded ${Object.keys(s.foods).length} foods`);
   ok(s.recipes['lizzies-bread'] && s.recipes['raisin-cookie'], 'seeded recipes');
   ok((await page.textContent('.kcard .kleft')).includes('2,300'), 'calories card shows 2,300 left');
-  await page.screenshot({ path: `${shots}/1-diary-empty.png`, fullPage: true });
+  await page.screenshot({ path: `${shots}/1-diary-empty.png`, fullPage: true }); await page.setViewportSize({ width: 390, height: 844 });
 
   step = 'add from My Foods';
   await page.click('[data-act=addTo][data-meal=breakfast]');
@@ -62,7 +62,7 @@ try {
   await page.click('[data-act=fsSubmit]');
   s = await S();
   ok(s.days[today].entries.length === 1 && s.days[today].entries[0].servings === 3, 'egg x3 logged');
-  await page.screenshot({ path: `${shots}/2-add.png`, fullPage: true });
+  await page.screenshot({ path: `${shots}/2-add.png`, fullPage: true }); await page.setViewportSize({ width: 390, height: 844 });
 
   step = 'sugar unit';
   await page.fill('#q', 'sugar');
@@ -140,19 +140,22 @@ try {
 
   step = 'water / weight / notes / exercise';
   await page.click('[data-act=water][data-d="1"]'); await page.click('[data-act=water][data-d="1"]');
-  await page.fill('#wIn', '200.5'); await page.click('[data-act=saveWeight]');
   await page.fill('#noteIn', 'Shift day'); await page.waitForTimeout(600);
-  await page.click('[data-act=addEx]'); await page.click('[data-act=exPreset][data-t="EH intervals"]'); await page.fill('#exK', '310'); await page.click('[data-act=saveEx]');
+  await page.click('#tabs [data-tab=workouts]');
+  await page.fill('#wwLb', '200.5'); await page.click('[data-act=wwSave]');
+  await page.click('#tabs [data-tab=diary]');
+  await page.click('#tabs [data-tab=workouts]');
+  await page.click('[data-act=addWorkout]'); await page.fill('#wkTitle', 'EH intervals'); await page.fill('#wkKcal', '310'); await page.click('[data-act=saveWorkout]');
+  await page.click('#tabs [data-tab=diary]');
   s = await S();
-  ok(s.days[today].water === 2 && s.days[today].note === 'Shift day' && s.days[today].exercise[0].kcal === 310, 'water, note, exercise saved');
+  ok(s.days[today].water === 2 && s.days[today].note === 'Shift day' && s.workouts.some(w => w.kcal === 310), 'water, note, exercise saved');
   ok(s.weights.some(w => w.date === today && w.lb === 200.5), 'weight saved');
-  ok((await page.textContent('.eq')).includes('not added'), 'exercise shown but not added');
-  await page.screenshot({ path: `${shots}/4-diary-full.png`, fullPage: true });
+  ok((await page.textContent('.exnote')).includes('kcal burned') && !(await page.textContent('.exnote')).includes('added to goal'), 'exercise burned shown, not added to goal by default');
+  await page.screenshot({ path: `${shots}/4-diary-full.png`, fullPage: true }); await page.setViewportSize({ width: 390, height: 844 });
 
   step = 'protein helper';
-  ok((await page.locator('text=protein left').count()) === 1, 'protein gap card shown');
+  ok((await page.locator('#proteinPace').count()) === 1, 'protein pace line shown');
   const before = (await S()).days[today].entries.length;
-  if (!(await page.locator('#psug[open]').count())) await page.click('#psug > summary');
   await page.click('[data-act=sugAdd] >> nth=0');
   s = await S();
   ok(s.days[today].entries.length === before + 1, 'suggestion added');
@@ -162,7 +165,7 @@ try {
   await page.click('#tabs [data-tab=progress]');
   await page.waitForSelector('.chart');
   ok((await page.textContent('#view')).includes('200.5'), 'progress shows weight');
-  await page.screenshot({ path: `${shots}/5-progress.png`, fullPage: true });
+  await page.screenshot({ path: `${shots}/5-progress.png` });
 
   step = 'recipes';
   await page.click('#tabs [data-tab=more]');
@@ -174,7 +177,7 @@ try {
   await page.click('[data-act=ingSearch]');
   await page.fill('#q', 'banana'); await page.click('#addList .item .nm'); await page.click('[data-act=fsSubmit]');
   ok((await page.textContent('#view')).includes('Banana'), 'ingredient added from search');
-  await page.screenshot({ path: `${shots}/6-recipe.png`, fullPage: true });
+  await page.screenshot({ path: `${shots}/6-recipe.png`, fullPage: true }); await page.setViewportSize({ width: 390, height: 844 });
   await page.click('[data-act=more][data-k=recipes]'); // back without saving
   s = await S();
   ok(s.recipes['lizzies-bread'].servings === 24, 'unsaved recipe changes discarded');
@@ -196,8 +199,8 @@ try {
   s = await S();
   ok(s.settings.goals.kcal === 2200 && s.settings.theme === 'dark' && s.settings.addExercise, 'settings saved');
   await page.click('#tabs [data-tab=diary]');
-  ok((await page.textContent('.eq')).includes('Exercise') && !(await page.textContent('.eq')).includes('not added'), 'exercise added back when enabled');
-  await page.screenshot({ path: `${shots}/7-dark.png`, fullPage: true });
+  ok((await page.textContent('.exnote')).includes('added to goal'), 'exercise added to goal when turned on');
+  await page.screenshot({ path: `${shots}/7-dark.png`, fullPage: true }); await page.setViewportSize({ width: 390, height: 844 });
 
   step = 'backup round trip';
   const backup = await page.evaluate(() => JSON.stringify(window.FuelLog.core.makeBackup(window.FuelLog.state)));
@@ -239,7 +242,7 @@ try {
 
   step = 'online search';
   if (!process.env.SKIP_NET) {
-    await page.click('#tabs [data-tab=add]');
+    await page.click('#tabs .fab');
     await page.fill('#q', 'chobani greek yogurt');
     await page.click('#searchForm button');
     await page.waitForFunction(() => !document.querySelector('#addList')?.textContent.includes('Searching'), null, { timeout: 25000 });
