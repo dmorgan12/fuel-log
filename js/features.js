@@ -100,17 +100,23 @@ export function normalizeWorkout(w, date) {
     title: str(w.title ?? w.name ?? 'Workout', 80) || 'Workout',
     details: str(w.details ?? w.description ?? w.notes, 4000),
     kcal, minutes: num(w.minutes ?? w.duration ?? w.durationMin),
-    miles: num(w.miles ?? w.distance),
+    miles: num(w.miles ?? w.distance), runMinutes: num(w.runMinutes),
     session: str(w.session ?? w.ehSession ?? w.everydayHeroes, 40),
     zones, restingHr: num(w.restingHr ?? w.restingHR), vo2max: num(w.vo2max ?? w.vo2Max),
     done: !!w.done, kind: str(w.kind ?? w.type, 30),
+    uncertain: !!w.uncertain, kcalEstimate: str(w.kcalEstimate, 40),
+    movements: Array.isArray(w.movements) ? w.movements.map(m => ({
+      name: str(m.name, 100), weight: num(m.weight ?? m.weight_lb), load: str(m.load ?? m.load_desc, 60),
+      reps: str(m.reps, 20), sets: str(m.sets ?? m.sets_or_rounds, 20), perSide: !!(m.perSide ?? m.per_side), note: str(m.note ?? m.notes, 300),
+    })) : [],
   };
 }
 export function normalizeLift(l, date) {
   return {
     id: uid('l'), date: isDateKey(l.date) ? l.date : date,
     name: str(l.name ?? l.lift ?? l.exercise, 80) || 'Lift',
-    weight: num(l.weight ?? l.lb ?? l.lbs), reps: num(l.reps), sets: Math.max(1, num(l.sets, 1)),
+    weight: num(l.weight ?? l.lb ?? l.lbs), reps: num(l.reps), repsText: typeof l.reps === 'string' && !/^\d+(\.\d+)?$/.test(l.reps.trim()) ? str(l.reps, 20) : '',
+    sets: Math.max(1, num(l.sets, 1)), setsKnown: l.sets != null,
     perSide: !!l.perSide, load: str(l.load, 60), note: str(l.note, 200),
   };
 }
@@ -386,4 +392,48 @@ export function applyTraining(state, t, setWeight) {
     state.days[t.shift.date].shift = t.shift.on; n++;
   }
   return n;
+}
+
+// ---------- bulk history import (e.g. MyFitnessPal export via the private gist) ----------
+/**
+ * History file shape:
+ * { kind: 'fuel-history', id, days: { 'YYYY-MM-DD': { entries: [...], exercise: [...] } },
+ *   weights: [{date, lb}], workouts: [...], lifts: [...], runs: [...],
+ *   replace: { foodDates: [...], exerciseDates: [...] } }
+ * Applied once per id (tracked in appliedLinks). On replace dates the day's food (or exercise)
+ * is replaced by the import's, so earlier assistant entries for those dates don't double up.
+ */
+export function applyHistory(state, h, setWeight) {
+  ensureCollections(state);
+  if (!h || h.kind !== 'fuel-history' || !h.id) return { applied: false };
+  if ((state.appliedLinks || []).includes(h.id)) return { applied: false, skipped: true };
+  const res = { applied: true, entries: 0, exercise: 0, weights: 0, workouts: 0, lifts: 0, runs: 0, replacedDays: 0 };
+  const rep = h.replace || {};
+  const mealKey = (m) => (MEALS.includes(String(m || '').toLowerCase()) ? String(m).toLowerCase() : 'snacks');
+  for (const date of rep.foodDates || []) if (state.days[date] && (rep.replaceAll || true)) { state.days[date].entries = []; res.replacedDays++; }
+  for (const date of rep.exerciseDates || []) if (state.days[date]) state.days[date].exercise = [];
+  for (const [date, d] of Object.entries(h.days || {})) {
+    if (!isDateKey(date)) continue;
+    if (!state.days[date]) state.days[date] = { entries: [], water: 0, note: '', exercise: [] };
+    const day = state.days[date];
+    for (const e of d.entries || []) {
+      day.entries.push({ id: uid('e'), meal: mealKey(e.meal), name: str(e.name, 140) || 'Quick Add', brand: str(e.brand, 80), serving: str(e.serving, 80) || '1 serving',
+        servings: 1, kcal: num(e.kcal), protein: num(e.protein), carbs: num(e.carbs), fat: num(e.fat), source: 'history', importId: h.id, ...(e.nameConfidence ? { nameConfidence: e.nameConfidence } : {}) });
+      res.entries++;
+    }
+    for (const x of d.exercise || []) { day.exercise.push({ id: uid('x'), type: str(x.type ?? x.name, 80) || 'Exercise', minutes: num(x.minutes), kcal: num(x.kcal), importId: h.id }); res.exercise++; }
+  }
+  for (const w of h.weights || []) if (isDateKey(w.date) && num(w.lb) > 0) { setWeight(state, w.date, w.lb); res.weights++; }
+  const wkey = (w) => `${w.date}|${String(w.title).toLowerCase()}`;
+  const have = new Set(state.workouts.map(wkey));
+  for (const w of h.workouts || []) { const nw = { ...normalizeWorkout(w, w.date), importId: h.id }; if (have.has(wkey(nw))) continue; state.workouts.push(nw); have.add(wkey(nw)); res.workouts++; }
+  const lkey = (l) => `${l.date}|${String(l.name).toLowerCase()}|${num(l.weight)}|${l.repsText || num(l.reps)}`;
+  // Drop preloaded seed lifts that the import also contains (same date, lift and weight).
+  const impKeys = new Set((h.lifts || []).map(l => `${l.date}|${String(l.name).toLowerCase()}|${num(l.weight)}`));
+  state.lifts = state.lifts.filter(l => !(String(l.id).startsWith('lift-seed') && impKeys.has(`${l.date}|${String(l.name).toLowerCase()}|${num(l.weight)}`)));
+  const haveL = new Set(state.lifts.map(lkey));
+  for (const l of h.lifts || []) { const nl = { ...normalizeLift(l, l.date), importId: h.id }; if (haveL.has(lkey(nl))) continue; state.lifts.push(nl); haveL.add(lkey(nl)); res.lifts++; }
+  for (const r of h.runs || []) { state.runs.push({ ...normalizeRun(r, r.date), importId: h.id }); res.runs++; }
+  state.appliedLinks = [...(state.appliedLinks || []), h.id].slice(-3000);
+  return res;
 }

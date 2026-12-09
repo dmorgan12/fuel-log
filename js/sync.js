@@ -98,3 +98,25 @@ export function appendToInbox(text, payload, { now = new Date(), keepDays = KEEP
   kept.push({ createdAt: now.toISOString(), ...payload });
   return JSON.stringify({ version: 1, payloads: kept }, null, 1);
 }
+
+export const HISTORY_FILE = 'fuel-history.json';
+
+/** Fetch the bulk history file from the same private gist. Returns text, or null if the gist has no such file. */
+export async function fetchHistory(gistId, { bust = Date.now() } = {}) {
+  if (!isGistId(gistId)) return null;
+  const raw = `https://gist.githubusercontent.com/dmorgan12/${gistId}/raw/${HISTORY_FILE}?t=${bust}`;
+  let rawText = null;
+  try { rawText = await fetchText(raw); } catch (e) { if (e.status === 404) return null; }
+  try {
+    const j = JSON.parse(await fetchText(`https://api.github.com/gists/${gistId}`));
+    const f = j.files?.[HISTORY_FILE];
+    if (!f) return rawText;
+    if (f.truncated && f.raw_url) return await fetchText(f.raw_url);
+    if (rawText != null && normalizeJson(rawText) !== normalizeJson(f.content) && f.raw_url) {
+      try { return await fetchText(f.raw_url); } catch { /* fall through */ }
+    }
+    return f.content;
+  } catch {
+    return rawText;
+  }
+}

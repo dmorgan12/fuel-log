@@ -44,10 +44,11 @@ export function barChart(points, { goal = null, floor = null, avg = null, color 
     if (p.value > 0) s += `<rect x="${x(i) - bw / 2}" y="${y(p.value)}" width="${bw}" height="${T + ih - y(p.value)}" rx="${Math.min(3, bw / 2)}" fill="${color}" opacity="${p.future ? 0.3 : 0.9}"><title>${esc(p.date)}: ${Math.round(p.value)}${unit}</title></rect>`;
     if (labs.has(i)) s += `<text class="ax" x="${x(i)}" y="${H - 5}" text-anchor="middle">${xLabel(p.date, n)}</text>`;
   });
-  const hline = (v, cls, label) => `<line class="${cls}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="ax ${cls}t" x="${W - R}" y="${y(v) - 3}" text-anchor="end">${label}</text>`;
-  if (goal) s += hline(goal, 'goal', `Goal ${Math.round(goal)}`);
-  if (floor) s += hline(floor, 'floor', `Floor ${Math.round(floor)}`);
-  if (avg) s += hline(avg, 'avg', `Avg ${Math.round(avg)}`);
+  // Reference lines; labels are stacked vertically when the lines are close together.
+  const refs = [['goal', goal, 'Goal'], ['floor', floor, 'Floor'], ['avg', avg, 'Avg']].filter(r => r[1]).map(([cls, v, lab]) => ({ cls, v, text: `${lab} ${Math.round(v)}`, y: y(v) - 3 }));
+  refs.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < refs.length; i++) if (refs[i].y - refs[i - 1].y < 10) refs[i].y = refs[i - 1].y + 10;
+  for (const r of refs) s += `<line class="${r.cls}" x1="${L}" x2="${W - R}" y1="${y(r.v)}" y2="${y(r.v)}"/>`;
   return s + '</svg>';
 }
 

@@ -79,3 +79,22 @@ test('Sunday–Saturday weekly review', () => {
   assert.equal(r.kcalFloorDays, 1);
   assert.equal(r.proteinFloorDays, 1);
 });
+
+test('history import: replaces flagged dates, applies once, drops duplicate seed lifts', () => {
+  const s = C.emptyState();
+  C.applyPayload(s, C.normalizePayload({ id: 'bot-1', date: '2026-12-08', meal: 'lunch', items: [{ name: 'bot nuggets', kcal: 200 }] }), { synced: true });
+  s.lifts.push({ id: 'lift-seed-front-squat', date: '2026-12-07', name: 'Barbell front squat', weight: 135, reps: 8, sets: 1 });
+  const h = { kind: 'fuel-history', id: 'h1',
+    days: { '2026-12-08': { entries: [{ meal: 'lunch', name: 'MFP nuggets', kcal: 200, protein: 38 }] }, '2026-09-02': { entries: [{ meal: 'Breakfast', name: 'Honey', kcal: 70 }] } },
+    weights: [{ date: '2026-08-17', lb: 200 }],
+    lifts: [{ date: '2026-12-07', name: 'Barbell front squat', weight: 135, reps: 8, sets: 4 }],
+    replace: { foodDates: ['2026-12-08'] } };
+  const r = F.applyHistory(s, h, C.setWeight);
+  assert.equal(r.applied, true);
+  assert.deepEqual(s.days['2026-12-08'].entries.map(e => e.name), ['MFP nuggets']);
+  assert.equal(s.days['2026-09-02'].entries[0].meal, 'breakfast');
+  assert.equal(s.weights[0].lb, 200);
+  assert.equal(s.lifts.length, 1);
+  assert.equal(s.lifts[0].sets, 4);
+  assert.equal(F.applyHistory(s, h, C.setWeight).skipped, true);
+});

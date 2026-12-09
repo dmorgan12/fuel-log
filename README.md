@@ -141,6 +141,21 @@ tools/fuel-add.sh --date 2026-12-08 --shift on
 
 Options: `--id <unique id>` (default random), `--gist <id>`. The gist id comes from `$FUEL_INBOX_GIST`, or from `gist_id=` in `/home/box/agent-data/fuel-log-sync.txt` (box only).
 
+## Bulk history import (one-time, e.g. a MyFitnessPal backfill)
+
+The same private gist can hold a second file, `fuel-history.json`. On sync (open, resume, Sync button) the app fetches it and applies it **once per `id`**; the id is stored with the applied link ids, so re-syncs never double it.
+
+```json
+{ "kind": "fuel-history", "id": "mfp-history-2026-12-08",
+  "days": { "2026-09-02": { "entries": [ { "meal": "breakfast", "name": "Honey", "serving": "1 Tbsp", "kcal": 70, "protein": 0, "carbs": 17, "fat": 0 } ],
+                            "exercise": [ { "type": "Walk", "minutes": 30, "kcal": 150 } ] } },
+  "weights": [ { "date": "2026-08-17", "lb": 200.0 } ],
+  "workouts": [ { "date": "2026-10-09", "title": "...", "details": "...", "minutes": 30, "kcal": 0, "session": "1", "zones": [0,0,0,0,0], "uncertain": false, "movements": [ { "name": "KB swing", "weight": 40, "reps": 12 } ] } ],
+  "lifts": [ { "date": "2026-12-07", "name": "Barbell front squat", "weight": 135, "reps": 8, "sets": 4 } ],
+  "replace": { "foodDates": ["2026-12-08"], "exerciseDates": ["2026-12-08"] } }
+```
+On `replace` dates the day's existing food (or exercise) is cleared before the import's entries are added, so earlier assistant entries for those dates don't double up. The gist inbox's 30-day pruning is by `createdAt` (when the payload was added), not by diary date, so old diary dates are not dropped. Because the repo is public, history files never go in the repo.
+
 ## Backup format
 
 **More → Backup** downloads `{ "app": "fuel-log", "exportedAt": "...", "state": { settings, days, foods, recipes, weights, ... } }`. `days` is keyed by `YYYY-MM-DD`, and each day holds `{ entries[], water, note, exercise[] }`. Restore can merge into the current data or replace it.

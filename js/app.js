@@ -599,7 +599,7 @@ function renderWorkouts() {
   const wpw = wstats.weeks;
   const burnedWeek = weeks.map(sun => { let k = 0; for (let i = 0; i < 7; i++) k += F.burnedKcal(S, C.addDays(sun, i)); return { date: sun, value: k }; });
   const minWeek = weeks.map(sun => { let k = 0; for (let i = 0; i < 7; i++) k += F.trainingMinutes(S, C.addDays(sun, i)); return { date: sun, value: k }; });
-  const milesWeek = weeks.map(sun => { const end = C.addDays(sun, 6); const rs = (S.runs || []).filter(r => r.date >= sun && r.date <= end); const miles = rs.reduce((a, r) => a + C.num(r.miles), 0); const mins = rs.reduce((a, r) => a + C.num(r.minutes), 0); return { date: sun, value: miles, pace: F.paceText(miles, mins) }; });
+  const milesWeek = weeks.map(sun => { const end = C.addDays(sun, 6); const rs = [...(S.runs || []), ...(S.workouts || []).filter(w => C.num(w.miles) > 0)].filter(r => r.date >= sun && r.date <= end); const miles = rs.reduce((a, r) => a + C.num(r.miles), 0); const mins = rs.reduce((a, r) => a + C.num(r.runMinutes || r.minutes), 0); return { date: sun, value: miles, pace: F.paceText(miles, mins) }; });
   const zonesWeek = weeks.map(sun => { const z = [0, 0, 0, 0, 0]; for (let i = 0; i < 7; i++) F.zonesForDay(S, C.addDays(sun, i)).forEach((v, j) => { z[j] += v; }); const d = C.parseKey(sun); return { label: F.weekRangeLabel(sun), short: `${d.getMonth() + 1}/${d.getDate()}`, values: z }; });
   const thisWeekBurn = burnedWeek[burnedWeek.length - 1].value;
   const todayBurn = F.burnedKcal(S, today);
@@ -649,14 +649,14 @@ function renderWorkouts() {
     html += `<div class="legend" style="margin-bottom:4px"><span>Best <b class="num">${g1(lh.bestWeight)} lb</b></span><span>Best est. 1RM <b class="num">${g1(lh.bestE1rm)} lb</b></span></div>
       ${CH.lineChart(pts, { color: 'var(--f)', trendColor: 'var(--f)', unit: ' lb', digits: 0 })}
       <div class="tiny muted">Estimated 1RM (Epley: weight × (1 + reps ÷ 30))</div>
-      <div class="list" style="margin-top:6px">${[...lh.sets].reverse().slice(0, 8).map(s => `<div class="item" style="cursor:default"><span class="grow small">${esc(C.friendlyDate(s.date))}${s.load ? ` · ${esc(s.load)}` : ''}</span><span class="num">${g1(s.weight)} lb × ${g1(s.reps)}${s.sets > 1 ? ` × ${s.sets}` : ''}</span><span class="small muted num" style="width:70px;text-align:right">1RM ${g1(s.e1rm)}</span>${s.prWeight || s.prE1rm ? '<span class="pr">PR</span>' : ''}<button class="icon-btn" data-act="delLift" data-id="${esc(s.id)}" aria-label="Delete">✕</button></div>`).join('')}</div>`;
+      <div class="list" style="margin-top:6px">${[...lh.sets].reverse().slice(0, 8).map(s => `<div class="item" style="cursor:default"><span class="grow small ldate">${esc(C.friendlyDate(s.date))}${s.perSide ? ' · per side' : ''}</span><span class="num">${g1(s.weight)} lb${s.repsText ? ` × ${esc(s.repsText)}` : s.reps ? ` × ${g1(s.reps)}` : ''}${s.sets > 1 && s.setsKnown !== false ? ` × ${s.sets}` : ''}</span><span class="small muted num" style="width:70px;text-align:right">1RM ${g1(s.e1rm)}</span>${s.prWeight || s.prE1rm ? '<span class="pr">PR</span>' : ''}<button class="icon-btn" data-act="delLift" data-id="${esc(s.id)}" aria-label="Delete">✕</button></div>`).join('')}</div>`;
   } else html += '<div class="empty small">No lifts yet. Tap + Lift.</div>';
   html += `</section>`;
 
   // Runs
   html += `<section class="pcard"><div class="pc-h"><h3>Miles run</h3><span class="small muted">per week</span></div>${CH.barChart(milesWeek, { color: 'var(--kcal)' })}
     <div class="pacewk">${milesWeek.map(w => `<span class="num">${w.value ? `${w.value.toFixed(1)} mi${w.pace ? ` · ${w.pace}/mi` : ''}` : '–'}</span>`).join('')}</div>
-    <div class="list" style="margin-top:6px">${[...(S.runs || [])].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 6).map(r => `<div class="item" style="cursor:default"><span class="grow small">${esc(C.friendlyDate(r.date))}${r.title ? ` · ${esc(r.title)}` : ''}</span><span class="num">${g1(r.miles)} mi</span><span class="small muted num" style="width:80px;text-align:right">${F.paceText(r.miles, r.minutes) ? F.paceText(r.miles, r.minutes) + '/mi' : ''}</span><button class="icon-btn" data-act="delRun" data-id="${esc(r.id)}" aria-label="Delete">✕</button></div>`).join('')}</div></section>`;
+    <div class="list" style="margin-top:6px">${[...(S.runs || []), ...(S.workouts || []).filter(w => C.num(w.miles) > 0)].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 6).map(r => { const pm = r.runMinutes || r.minutes; return `<div class="item" style="cursor:default"><span class="grow small">${esc(C.friendlyDate(r.date))}${r.title ? ` · ${esc(r.title)}` : ''}</span><span class="num">${g1(r.miles)} mi</span><span class="small muted num" style="width:80px;text-align:right">${F.paceText(r.miles, pm) ? F.paceText(r.miles, pm) + '/mi' : ''}</span>${(S.runs || []).includes(r) ? `<button class="icon-btn" data-act="delRun" data-id="${esc(r.id)}" aria-label="Delete">✕</button>` : ''}</div>`; }).join('')}</div></section>`;
 
   // HR zones
   const zw = zonesWeek[zonesWeek.length - 1].values;
@@ -683,8 +683,8 @@ function workoutRow(w) {
   const zt = (w.zones || []).reduce((a, v) => a + v, 0);
   const sub = [C.friendlyDate(w.date), w.session ? `EH #${w.session.replace(/^#/, '')}` : '', w.minutes ? F.minutesText(w.minutes) : '', w.miles ? `${g1(w.miles)} mi` : '', zt ? `zones ${Math.round(zt)} min` : ''].filter(Boolean).join(' · ');
   return `<div class="item wrow2"><button class="done ${w.done ? 'on' : ''}" data-act="toggleDone" data-id="${esc(w.id)}" aria-label="${w.done ? 'Done' : 'Mark done'}" aria-pressed="${w.done ? 'true' : 'false'}">${w.done ? '✓' : ''}</button>
-    <div class="grow" data-act="openWorkout" data-id="${esc(w.id)}"><div class="nm">${esc(w.title)}</div><div class="tiny muted">${esc(sub)}</div>${w.details ? `<div class="wdet">${esc(w.details)}</div>` : ''}</div>
-    <span class="num">${w.kcal ? n0(w.kcal) + ' kcal' : ''}</span></div>`;
+    <div class="grow" data-act="openWorkout" data-id="${esc(w.id)}"><div class="nm">${esc(w.title)}${w.uncertain ? ' <span class="unc" title="Some details are uncertain">uncertain</span>' : ''}</div><div class="tiny muted">${esc(sub)}</div></div>
+    <span class="num">${w.kcal ? n0(w.kcal) + ' kcal' : w.kcalEstimate ? `<span class="tiny muted">est. ${esc(w.kcalEstimate)}</span>` : ''}</span></div>`;
 }
 
 // ---------- more ----------
@@ -981,7 +981,10 @@ const act = {
     const w = S.workouts.find(x => x.id === b.dataset.id); if (!w) return;
     openSheet(`<div class="sheet-h"><h2>${esc(w.title)}</h2><button class="icon-btn" data-act="close">✕</button></div>
       <div class="small muted">${esc(C.friendlyDate(w.date))}${w.session ? ` · EH #${esc(w.session)}` : ''}${w.minutes ? ` · ${F.minutesText(w.minutes)}` : ''}${w.kcal ? ` · ${n0(w.kcal)} kcal` : ''}</div>
-      ${w.details ? `<pre class="wfull">${esc(w.details)}</pre>` : '<p class="small muted">No details.</p>'}
+      ${w.uncertain ? '<div class="tiny muted"><span class="unc">uncertain</span> Some details of this workout are uncertain.</div>' : ''}
+      ${w.details ? `<pre class="wfull">${esc(w.details)}</pre>` : ''}
+      ${(w.movements || []).length ? `<div class="list mvlist">${w.movements.map(m => `<div class="item" style="cursor:default"><div class="grow"><div class="nm">${esc(m.name)}</div>${m.note ? `<div class="tiny muted">${esc(m.note)}</div>` : ''}</div><span class="small num">${[m.weight ? g1(m.weight) + ' lb' : esc(m.load), m.reps ? esc(m.reps) + ' reps' : '', m.sets ? esc(m.sets) + ' sets' : ''].filter(Boolean).join(' × ')}${m.perSide ? ' /side' : ''}</span></div>`).join('')}</div>` : ''}
+      ${!(w.movements || []).length && !w.details ? '<p class="small muted">No details.</p>' : ''}
       ${(w.zones || []).some(v => v) ? `<div class="zones">${w.zones.map((v, i) => `<div><i style="background:${ZONE_COLORS[i]}"></i><span>Zone ${i + 1}</span><b class="num">${F.minutesText(v)}</b></div>`).join('')}</div>` : ''}
       <div class="actions"><button class="btn danger" data-act="delWorkout" data-id="${esc(w.id)}">Delete</button><button class="btn primary" data-act="toggleDone" data-id="${esc(w.id)}">${w.done ? 'Mark not done' : 'Mark done ✓'}</button></div>`);
   },
@@ -1348,10 +1351,23 @@ async function syncInbox({ quiet = false, force = false } = {}) {
   try {
     const { text } = await SYNC.fetchInbox(id);
     const res = SYNC.applyInbox(S, SYNC.parseInbox(text));
+    // Bulk history import (one-time per history id), e.g. the MyFitnessPal backfill.
+    try {
+      const htext = await SYNC.fetchHistory(id);
+      if (htext) {
+        const h = JSON.parse(htext);
+        const hr = F.applyHistory(S, h, C.setWeight);
+        if (hr.applied) { res.history = hr; save(); }
+      }
+    } catch (e) { console.warn('history import', e); }
     lastSync = Date.now();
     syncStatus.error = false;
     syncStatus.text = `Checked ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
-    if (res.addedPayloads) {
+    if (res.history) {
+      const h = res.history;
+      toast(`History imported: ${h.entries} food entries, ${h.weights} weigh-ins, ${h.workouts} workouts, ${h.lifts} lifts`);
+      render();
+    } else if (res.addedPayloads) {
       save();
       const d = res.dates.length === 1 ? res.dates[0] : null;
       toast(`Added from assistant: ${res.addedItems} item${res.addedItems === 1 ? '' : 's'}${d && d !== ui.date ? ' on ' + C.friendlyDate(d) : ''}`,
