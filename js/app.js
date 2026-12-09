@@ -645,11 +645,11 @@ function renderWorkouts() {
   // Lifts
   html += `<section class="pcard"><div class="pc-h"><h3>Lifts</h3>${lifts.length ? `<select id="liftSel" class="minsel">${lifts.map(l => `<option ${l.name === selLift ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>` : ''}</div>`;
   if (lh) {
-    const pts = lh.sets.map(s => ({ date: s.date, value: Math.round(s.e1rm * 10) / 10 }));
+    const pts = lh.sets.map(s => ({ date: s.date, value: s.e1rm > 0 ? Math.round(s.e1rm * 10) / 10 : null }));
     html += `<div class="legend" style="margin-bottom:4px"><span>Best <b class="num">${g1(lh.bestWeight)} lb</b></span><span>Best est. 1RM <b class="num">${g1(lh.bestE1rm)} lb</b></span></div>
       ${CH.lineChart(pts, { color: 'var(--f)', trendColor: 'var(--f)', unit: ' lb', digits: 0 })}
       <div class="tiny muted">Estimated 1RM (Epley: weight × (1 + reps ÷ 30))</div>
-      <div class="list" style="margin-top:6px">${[...lh.sets].reverse().slice(0, 8).map(s => `<div class="item" style="cursor:default"><span class="grow small ldate">${esc(C.friendlyDate(s.date))}${s.perSide ? ' · per side' : ''}</span><span class="num">${g1(s.weight)} lb${s.repsText ? ` × ${esc(s.repsText)}` : s.reps ? ` × ${g1(s.reps)}` : ''}${s.sets > 1 && s.setsKnown !== false ? ` × ${s.sets}` : ''}</span><span class="small muted num" style="width:70px;text-align:right">1RM ${g1(s.e1rm)}</span>${s.prWeight || s.prE1rm ? '<span class="pr">PR</span>' : ''}<button class="icon-btn" data-act="delLift" data-id="${esc(s.id)}" aria-label="Delete">✕</button></div>`).join('')}</div>`;
+      <div class="list" style="margin-top:6px">${[...lh.sets].reverse().slice(0, 8).map(s => `<div class="item" style="cursor:default"><span class="grow small"><span class="ldate">${esc(C.friendlyDate(s.date))}</span></span><span class="num">${s.perSide ? '<div class="tiny muted">per side</div>' : ''}${g1(s.weight)} lb${s.repsText ? ` × ${esc(s.repsText)}` : s.reps ? ` × ${g1(s.reps)}` : ''}${s.sets > 1 && s.setsKnown !== false ? ` × ${s.sets}` : ''}</span><span class="small muted num" style="width:70px;text-align:right">${s.e1rm > 0 ? '1RM ' + g1(s.e1rm) : ''}</span>${s.prWeight || s.prE1rm ? '<span class="pr">PR</span>' : ''}<button class="icon-btn" data-act="delLift" data-id="${esc(s.id)}" aria-label="Delete">✕</button></div>`).join('')}</div>`;
   } else html += '<div class="empty small">No lifts yet. Tap + Lift.</div>';
   html += `</section>`;
 
@@ -1129,7 +1129,7 @@ const act = {
     if (!text) { try { text = await clip.readText(); } catch (_) { return act.importDay(); } }
     if (!text.trim()) return toast('Clipboard is empty. Copy the link first.');
     const syncId = /#sync=/.test(text) ? SYNC.parseGistRef(text.match(/#sync=[0-9a-f]+/i)[0]) : null;
-    if (syncId) { S.settings.syncGistId = syncId; save(); render(); toast('Assistant sync is on'); return syncInbox({ quiet: true, force: true }); }
+    if (syncId) { S.settings.syncGistId = syncId; save(); render(); return syncInbox({ quiet: true, force: true }); }
     const found = text.match(/https?:\/\/[^\s"'<>]*#add=[A-Za-z0-9_\-=]+/) || text.match(/#add=[A-Za-z0-9_\-=]+/);
     const candidate = found ? found[0] : text;
     try {
@@ -1288,12 +1288,12 @@ const act = {
   },
   confirmSync(b) {
     S.settings.syncGistId = b.dataset.id; save(); closeSheet(); render();
-    toast('Assistant sync is on'); syncInbox({ quiet: true, force: true });
+    syncInbox({ quiet: true, force: true });
   },
   syncFromInput() {
     const id = SYNC.parseGistRef(($('#sSync')?.value || '').trim());
     if (!id) return toast("That doesn't look like a sync code");
-    S.settings.syncGistId = id; save(); render(); toast('Assistant sync is on'); syncInbox({ quiet: true, force: true });
+    S.settings.syncGistId = id; save(); render(); syncInbox({ quiet: true, force: true });
   },
   syncNow() { if (sheet.open && $('#sheetBody .menulist')) closeSheet(); syncInbox({ force: true }); },
   syncOff() { if (!confirm('Turn off assistant sync? Nothing already logged is removed.')) return; delete S.settings.syncGistId; save(); render(); toast('Assistant sync is off'); },
@@ -1365,7 +1365,7 @@ async function syncInbox({ quiet = false, force = false } = {}) {
     syncStatus.text = `Checked ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
     if (res.history) {
       const h = res.history;
-      toast(`History imported: ${h.entries} food entries, ${h.weights} weigh-ins, ${h.workouts} workouts, ${h.lifts} lifts`);
+      toast(`History imported: ${h.entries} food entries, ${h.weights} weigh-ins, ${h.workouts} workouts, ${h.lifts} lifts${res.addedPayloads ? ` · Added from assistant: ${res.addedItems} item${res.addedItems === 1 ? '' : 's'}` : ''}`);
       render();
     } else if (res.addedPayloads) {
       save();

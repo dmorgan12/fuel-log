@@ -27,7 +27,7 @@ const testId = 'test-' + Date.now();
 const ok = (c, m) => { if (!c) throw new Error('FAIL ' + m); console.log('  ✓', m); };
 let browser;
 try {
-  const out = execFileSync(join(root, 'tools/fuel-add.sh'), ['--id', testId, '--date', 'today', '--meal', 'lunch', '--items',
+  const out = execFileSync(join(root, 'tools/fuel-add.sh'), ['--id', testId, '--date', '2026-12-07', '--meal', 'lunch', '--items',
     JSON.stringify([{ name: 'Sync Test Nuggets', kcal: 200, protein: 38, carbs: 2, fat: 4.5 }, { name: 'Sync Test Sauce', kcal: 50, carbs: 11 }])], { encoding: 'utf8' });
   ok(/Added/.test(out), 'bot script appended a payload: ' + out.trim());
 
@@ -43,11 +43,13 @@ try {
   const S = () => page.evaluate(() => JSON.parse(JSON.stringify(window.FuelLog.state)));
   await page.waitForFunction((id) => (window.FuelLog.state.appliedLinks || []).includes(id), testId, { timeout: 30000 });
   let s = await S();
-  const today = await page.evaluate(() => window.FuelLog.core.dateKey());
-  const mine = () => (s.days[today]?.entries || []).filter(e => /Sync Test/.test(e.name));
+  const today = '2026-12-07';
+  const mine = () => (s.days[today]?.entries || []).filter(e => /Sync Test (Nuggets|Sauce)/.test(e.name));
   ok(mine().length === 2, 'synced entries appeared without tapping a link');
   ok(mine().every(e => e.synced && e.meal === 'lunch'), 'entries badged and in lunch');
-  ok(/Added from assistant/.test(await page.textContent('#toast')), 'toast "Added from assistant"');
+  let tt = '';
+  for (let i = 0; i < 30 && !/Added from assistant/.test(tt); i++) { await page.waitForTimeout(250); tt = await page.textContent('#toast'); }
+  ok(/Added from assistant/.test(tt), 'toast "Added from assistant" (' + tt.trim() + ')');
   await page.reload(); await page.waitForSelector('.kcard');
   await page.waitForTimeout(4000);
   s = await S();
@@ -62,8 +64,12 @@ try {
   ok(/Assistant sync/.test(await page.textContent('#view')) && /On · inbox/.test(await page.textContent('#view')), 'settings shows sync on');
   await page.screenshot({ path: '/tmp/fuel-shots2/sync-settings.png', fullPage: true });
   await page.click('#tabs [data-tab=diary]');
+  await page.click('[data-date="2026-12-07"]'); await page.waitForTimeout(300);
+  const tam = page.locator('[data-act=toggleAllMeals]');
+  if (await tam.count() && /View diary/.test(await tam.textContent())) await tam.click();
   await page.waitForSelector('.est.sync');
   await page.screenshot({ path: '/tmp/fuel-shots2/sync-diary.png', fullPage: true });
+  await page.click('#tabs [data-tab=more]'); await page.click('[data-act=more][data-k=settings]');
   // new payload while app open, manual sync
   const id2 = testId + '-b';
   execFileSync(join(root, 'tools/fuel-add.sh'), ['--id', id2, '--date', 'yesterday', '--meal', 'dinner', '--items', JSON.stringify([{ name: 'Sync Test Dinner', kcal: 500, protein: 40 }])]);

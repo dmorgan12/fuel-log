@@ -106,7 +106,9 @@ export function lineChart(points, { height = 160, color = 'var(--kcal)', trendCo
   if (!vals.length) return '<div class="empty small">No data yet.</div>';
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const pad = Math.max(0.5, (hi - lo) * 0.15);
-  lo -= pad; hi += pad;
+  lo = Math.max(0, lo - pad); hi += pad;
+  const step = niceMax((hi - lo) / 3);
+  lo = Math.max(0, Math.floor(lo / step) * step); hi = lo + 3 * step;
   const n = points.length;
   const iw = W - L - R, ih = H - T - B;
   const x = (i) => (n === 1 ? L + iw / 2 : L + (i * iw) / (n - 1));

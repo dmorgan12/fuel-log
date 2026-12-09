@@ -419,3 +419,9 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
 .unc { font-size: 10px; font-weight: 500; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; vertical-align: 1px; }
 .mvlist .item { padding: 6px 0; }
 .ldate { white-space: nowrap; }
+
+/* lift rows: date never runs under the weight text */
+.list .item .ldate { flex: 1 1 auto; min-width: 0; }
+.list .item .ldate + .num { flex: 0 0 auto; text-align: right; }
+.hv { flex: none; }
+.hn { min-width: 0; }
