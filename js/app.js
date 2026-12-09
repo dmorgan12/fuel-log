@@ -469,7 +469,7 @@ function intakeChart(days = 14) {
     <line class="goal" x1="${pl}" x2="${W - pr}" y1="${y(g.kcal)}" y2="${y(g.kcal)}"/><text class="lbl" x="2" y="${y(g.kcal) + 3}">${n0(g.kcal)}</text>
     <line class="axis" x1="${pl}" x2="${W - pr}" y1="${y(g.kcalFloor)}" y2="${y(g.kcalFloor)}"/><text class="lbl" x="2" y="${y(g.kcalFloor) + 3}">${n0(g.kcalFloor)}</text>
     ${rows.map((r, i) => `<rect class="barc" x="${pl + i * bw + 2}" y="${y(r.total.kcal)}" width="${bw - 4}" height="${H - pb - y(r.total.kcal)}" rx="2"/>`).join('')}
-    ${ds.map((d, i) => i % 2 === 1 ? `<text class="lbl" x="${pl + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${C.parseKey(d).getDate()}</text>` : '').join('')}</svg>`;
+    ${ds.map((d, i) => i % 2 === 1 ? `<text class="lbl" x="${pl + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${C.mdDate(d)}</text>` : '').join('')}</svg>`;
 }
 
 // ---------- progress ----------
@@ -493,7 +493,7 @@ function renderProgress() {
   const curAvg = avgIn(trend, C.addDays(today, -6), today);
   const prevAvg = avgIn(trend, C.addDays(today, -13), C.addDays(today, -7));
   const wchg = curAvg != null && prevAvg != null ? curAvg - prevAvg : null;
-  let html = `<section class="ov" id="overview"><div class="ov-h"><h2>This week</h2><span class="small muted">${esc(F.weekRangeLabel(sun))}</span></div>
+  let html = `<section class="ov tap" id="overview" data-act="openWeek" data-focus="overview"><div class="ov-h"><h2>This week</h2><span class="small muted">${esc(F.weekRangeLabel(sun))}</span></div>
     <div class="ov-grid">
       <div><b class="num">${n0(wr.avgKcal)}</b><span>avg kcal <i class="muted">/ ${n0(g.kcal)}</i></span></div>
       <div><b class="num">${n0(wr.avgProtein)} g</b><span>avg protein <i class="muted">/ ${n0(g.protein)}</i></span></div>
@@ -502,7 +502,7 @@ function renderProgress() {
       <div><b class="num">${wchg == null ? '–' : signed(wchg)}</b><span>lb weight change</span></div>
     </div></section>`;
 
-  const card = (id, title, body) => `<section class="pcard" id="pc-${id}"><div class="pc-h"><h3>${title}</h3>${rangeSeg(id)}</div>${body}</section>`;
+  const card = (id, title, body) => `<section class="pcard tap" id="pc-${id}" data-act="openWeek" data-focus="${id}"><div class="pc-h"><h3>${title}</h3>${rangeSeg(id)}</div>${body}<div class="tap-hint tiny muted">Tap to expand ›</div></section>`;
 
   // Calories per day vs goal
   {
@@ -573,7 +573,7 @@ function renderProgress() {
   {
     const weeks = F.sundayWeeks(today, 4).reverse();
     html += `<section class="pcard"><div class="pc-h"><h3>Weekly review</h3><span class="small muted">Sunday – Saturday</span></div>
-      ${weeks.map(w0 => { const r = F.weekReview(S, w0, today); return `<div class="wkrev"><div class="row between"><b>${esc(F.weekRangeLabel(w0))}</b><span class="small muted">${r.daysLogged}/7 logged</span></div>
+      ${weeks.map(w0 => { const r = F.weekReview(S, w0, today); return `<div class="wkrev tap" data-act="openWeek" data-focus="review" data-sunday="${w0}"><div class="row between"><b>${esc(F.weekRangeLabel(w0))}</b><span class="small muted">${r.daysLogged}/7 logged</span></div>
         <div class="wkrev-g num"><span>${n0(r.avgKcal)} <i>avg kcal</i></span><span>${n0(r.avgProtein)} g <i>avg protein</i></span><span>${r.kcalFloorDays}/${r.daysLogged} <i>kcal floor</i></span><span>${r.proteinFloorDays}/${r.daysLogged} <i>protein floor</i></span></div></div>`; }).join('')}</section>`;
   }
   view.innerHTML = html;
@@ -588,6 +588,176 @@ function weekText(w) {
     (w.weightAvg != null ? `, avg weight ${w.weightAvg.toFixed(1)} lb` : '') + (w.weightChange != null ? ` (${w.weightChange > 0 ? '+' : ''}${w.weightChange.toFixed(1)} vs prior week)` : '') + '.';
 }
 
+
+
+// ---------- progress: expanded week view + day pop-up ----------
+const dayPop = $('#dayPop'), dayPopBody = $('#dayPopBody');
+const FOCUS_TITLES = { overview: 'Week overview', kcal: 'Calories', macros: 'Macros', meals: 'Calories by meal', floors: 'Days hitting the floors', protein: 'Protein per day', top: 'Top foods', weight: 'Weight trend', review: 'Weekly review' };
+const WD_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const sumBy = (arr, f) => arr.reduce((a, x) => a + C.num(f(x)), 0);
+const wkLabel = (sun) => C.mdDate(sun) + ' – ' + C.mdDate(C.addDays(sun, 6));
+function dayWeekday(date) { return WD_SHORT[C.parseKey(date).getDay()]; }
+/** Weekday + M/D, e.g. "Tue 12/1"; "Today" keeps its M/D in parentheses. */
+function dayHeading(date) {
+  return `${dayWeekday(date)} ${C.mdDate(date)}${date === C.dateKey() ? ' · Today' : ''}`;
+}
+function dayExerciseList(date) {
+  const out = [];
+  for (const x of (S.days[date]?.exercise || [])) out.push({ name: x.type || 'Exercise', minutes: C.num(x.minutes), kcal: C.num(x.kcal) });
+  for (const w of (S.workouts || [])) if (w.date === date) out.push({ name: w.title, minutes: C.num(w.minutes), kcal: C.num(w.kcal), miles: C.num(w.miles), runMinutes: C.num(w.runMinutes), zones: w.zones, session: w.session, workout: true });
+  for (const r of (S.runs || [])) if (r.date === date) out.push({ name: r.title || 'Run', minutes: C.num(r.minutes), kcal: C.num(r.kcal), miles: C.num(r.miles), zones: r.zones });
+  return out;
+}
+function weekWorkouts(sun) { const end = C.addDays(sun, 6); return (S.workouts || []).filter(w => w.date >= sun && w.date <= end).length + (S.runs || []).filter(w => w.date >= sun && w.date <= end).length; }
+function weekBurned(sun) { let k = 0, m = 0; for (let i = 0; i < 7; i++) { const d = C.addDays(sun, i); k += F.burnedKcal(S, d); m += F.trainingMinutes(S, d); } return { kcal: k, minutes: m }; }
+
+function openWeekView(focus, sunday) {
+  ui.wk = { focus: focus || 'overview', sunday: sunday || C.sundayOf(C.dateKey()) };
+  renderWeekView();
+  if (!sheet.open) sheet.showModal();
+}
+function renderWeekView() {
+  if (!ui.wk) return;
+  const today = C.dateKey();
+  const { focus, sunday } = ui.wk;
+  const g = goals();
+  const r = F.weekReview(S, sunday, today);
+  const dates = Array.from({ length: 7 }, (_, i) => C.addDays(sunday, i));
+  const ser = F.nutritionSeries(S, dates);
+  const thisSun = C.sundayOf(today);
+  const isThis = sunday === thisSun;
+  const canNext = sunday < thisSun;
+  const trend = F.smoothedWeights(S.weights);
+  const inWk = trend.filter(p => p.date >= sunday && p.date <= dates[6]);
+  const prevWk = trend.filter(p => p.date >= C.addDays(sunday, -7) && p.date < sunday);
+  const avgOf = (xs) => (xs.length ? xs.reduce((a, p) => a + p.lb, 0) / xs.length : null);
+  const wAvg = avgOf(inWk), wPrev = avgOf(prevWk);
+  const burned = weekBurned(sunday);
+
+  const stat = (v, label) => `<div><b class="num">${v}</b><span>${label}</span></div>`;
+  let stats = '';
+  let chart = '';
+  const dayPts = ser.map(p => ({ date: p.date, future: p.date > today }));
+  if (focus === 'macros') {
+    const logged = ser.filter(p => p.logged);
+    const tot = logged.reduce((a, p) => ({ protein: a.protein + p.protein, carbs: a.carbs + p.carbs, fat: a.fat + p.fat }), { protein: 0, carbs: 0, fat: 0 });
+    const n = logged.length || 1;
+    const mp = F.macroPercents(tot), gp = F.macroPercents(g);
+    const row = (label, key, color) => `<div class="mpr"><span><i style="background:${color}"></i>${label}</span><span class="num">${n0(tot[key] / n)} g</span><span class="num">${Math.round(mp[key])}%</span><span class="num muted">${Math.round(gp[key])}%</span></div>`;
+    chart = CH.groupedBars(ser, [{ key: 'carbs', label: 'Carbs', color: 'var(--c)' }, { key: 'fat', label: 'Fat', color: 'var(--f)' }, { key: 'protein', label: 'Protein', color: 'var(--p)' }], { height: 200, dayKeys: true });
+    stats = `<div class="mptbl"><div class="mpr hd"><span></span><span>Avg g</span><span>% of cal</span><span>Goal %</span></div>${row('Carbs', 'carbs', 'var(--c)')}${row('Fat', 'fat', 'var(--f)')}${row('Protein', 'protein', 'var(--p)')}</div>`;
+  } else if (focus === 'protein') {
+    chart = CH.barChart(ser.map((p, i) => ({ ...dayPts[i], value: p.protein })), { goal: g.protein, floor: g.proteinFloor, avg: r.avgProtein, color: 'var(--p)', unit: ' g', height: 200, dayKeys: true });
+    stats = `<div class="ov-grid">${stat(`${n0(r.avgProtein)} g`, `avg protein <i class="muted">/ ${n0(g.protein)}</i>`)}${stat(`${r.proteinFloorDays}/${r.daysLogged}`, `days ≥ ${n0(g.proteinFloor)} g floor`)}${stat(`${r.proteinGoalDays}/${r.daysLogged}`, `days ≥ ${n0(g.protein)} g goal`)}</div>`;
+  } else if (focus === 'meals') {
+    const mb = F.mealBreakdown(ser);
+    const colors = { breakfast: 'var(--kcal)', lunch: 'var(--c)', dinner: 'var(--f)', snacks: 'var(--p)' };
+    chart = `<div class="donutrow">${CH.donut(C.MEALS.map(m => ({ label: m, value: mb.byMeal[m].kcal, color: colors[m] })))}
+      <div class="dleg">${C.MEALS.map(m => `<div><i style="background:${colors[m]}"></i><span>${C.MEAL_LABELS[m]}</span><b class="num">${n0(mb.byMeal[m].kcal)} cal</b><span class="num muted">${Math.round(mb.byMeal[m].pct)}%</span></div>`).join('')}</div></div>`;
+  } else if (focus === 'floors') {
+    const logged = ser.filter(p => p.logged);
+    const kf = logged.filter(p => p.kcal >= g.kcalFloor).length;
+    const pf = logged.filter(p => p.protein >= g.proteinFloor).length;
+    const pg = logged.filter(p => p.protein >= g.protein).length;
+    const both = logged.filter(p => p.kcal >= g.kcalFloor && p.protein >= g.proteinFloor).length;
+    const fs = (label, a) => `<div class="fstat"><div class="row between"><span>${label}</span><span class="num"><b>${a}/${logged.length}</b> · ${pct(a, logged.length)}%</span></div><div class="mtrack"><i style="width:${pct(a, logged.length)}%;background:var(--kcal)"></i></div></div>`;
+    chart = CH.barChart(ser.map((p, i) => ({ ...dayPts[i], value: p.kcal })), { goal: g.kcal, floor: g.kcalFloor, height: 180, dayKeys: true });
+    stats = `${fs(`Calories ≥ ${n0(g.kcalFloor)}`, kf)}${fs(`Protein ≥ ${n0(g.proteinFloor)} g`, pf)}${fs(`Protein goal ≥ ${n0(g.protein)} g`, pg)}${fs('Both floors', both)}`;
+  } else if (focus === 'top') {
+    const byK = F.topFoods(S, dates, 'kcal', 6), byP = F.topFoods(S, dates, 'protein', 6);
+    chart = `<div class="two"><div><div class="subt">By calories</div>${CH.hBars(byK.map(f => ({ label: f.name, value: f.kcal, sub: `${f.count}×` })), { color: 'var(--kcal)' })}</div>
+      <div><div class="subt">By protein</div>${CH.hBars(byP.map(f => ({ label: f.name, value: f.protein, sub: `${f.count}×` })), { color: 'var(--p)', unit: ' g' })}</div></div>`;
+  } else if (focus === 'weight') {
+    chart = CH.lineChart(inWk.map(p => ({ date: p.date, value: p.lb, trend: p.avg })), { unit: ' lb', height: 200 });
+    const chg = wAvg != null && wPrev != null ? wAvg - wPrev : null;
+    stats = `<div class="ov-grid">${stat(wAvg != null ? wAvg.toFixed(1) : '–', 'avg lb this week')}${stat(chg == null ? '–' : signed(chg), 'lb vs prior week')}${stat(String(inWk.length), 'weigh-ins')}</div>`;
+  } else {
+    // overview, calories, weekly review
+    chart = CH.barChart(ser.map((p, i) => ({ ...dayPts[i], value: p.kcal })), { goal: g.kcal, floor: g.kcalFloor, avg: r.avgKcal, height: 200, dayKeys: true });
+    stats = `<div class="ov-grid">
+      ${stat(n0(r.avgKcal), `avg kcal <i class="muted">/ ${n0(g.kcal)}</i>`)}
+      ${stat(`${n0(r.avgProtein)} g`, `avg protein <i class="muted">/ ${n0(g.protein)}</i>`)}
+      ${stat(`${r.daysLogged}/7`, 'days logged')}
+      ${stat(`${r.kcalFloorDays}/${r.daysLogged}`, `kcal floor ${n0(g.kcalFloor)}`)}
+      ${stat(n0(burned.kcal), 'kcal burned')}
+      ${stat(wAvg != null ? wAvg.toFixed(1) : '–', 'avg weight lb')}</div>
+      <div class="legend"><span><i style="background:var(--kcal)"></i>Calories</span><span>Average <b class="num">${n0(r.avgKcal)}</b></span><span>Goal <b class="num">${n0(g.kcal)}</b></span></div>`;
+  }
+
+  // Day-by-day list (tap a day for its pop-up)
+  const rows = dates.map((d, i) => {
+    const p = ser[i];
+    const fut = d > today;
+    const w = S.weights.find(x => x.date === d);
+    const sub = p.logged ? `P ${n0(p.protein)} · C ${n0(p.carbs)} · F ${n0(p.fat)}` : fut ? '' : 'Not logged';
+    return `<button class="wkday${fut ? ' fut' : ''}${d === today ? ' today' : ''}" ${fut ? 'disabled' : `data-act="dayPop" data-date="${d}"`}>
+      <span class="wd-d"><b>${dayWeekday(d)}</b> <span class="muted">${C.mdDate(d)}</span></span>
+      <span class="wd-m grow"><span class="num">${p.logged ? n0(p.kcal) + ' kcal' : '–'}</span><span class="tiny muted">${sub}</span></span>
+      ${w ? `<span class="tiny muted num">${w.lb.toFixed(1)} lb</span>` : ''}
+      <span class="chev">›</span></button>`;
+  }).join('');
+
+  sheetBody.innerHTML = `<div class="wknav">
+      <button class="wkn-a" data-act="wkPrev" aria-label="Previous week">‹</button>
+      <div class="wkn-t"><b class="num">${esc(wkLabel(sunday))}</b><span class="tiny muted">${isThis ? 'This week' : ''} ${FOCUS_TITLES[focus] || ''}</span></div>
+      <button class="wkn-a" data-act="wkNext" aria-label="Next week" ${canNext ? '' : 'disabled'}>›</button>
+      <button class="icon-btn" data-act="close" aria-label="Close">✕</button>
+    </div>
+    <div class="wkbody" id="wkBody">${chart}${stats}
+      <div class="subt wkhint">Days · tap a day for details · swipe for other weeks</div>
+      <div class="wkdays">${rows}</div>
+    </div>`;
+  sheetBody.scrollTop = 0;
+}
+function shiftWeek(dir) {
+  if (!ui.wk) return;
+  const next = C.addDays(ui.wk.sunday, 7 * dir);
+  if (next > C.sundayOf(C.dateKey())) return;
+  ui.wk.sunday = next;
+  renderWeekView();
+  const body = $('#wkBody');
+  if (body) { body.classList.remove('slide-l', 'slide-r'); void body.offsetWidth; body.classList.add(dir < 0 ? 'slide-r' : 'slide-l'); }
+}
+
+function renderDayPop(date) {
+  const g = goals();
+  const day = S.days[date] || C.emptyDay();
+  const st = C.dayStatus(day, g);
+  const t = st.total;
+  const logged = (day.entries || []).length > 0;
+  const left = g.kcal - t.kcal;
+  const macro = (label, key, goal, color) => `<div class="dp-m"><div class="row between"><span>${label}</span><span class="num"><b>${n0(t[key])}</b> / ${n0(goal)} g</span></div><div class="mtrack"><i style="width:${goal ? Math.min(100, (t[key] / goal) * 100) : 0}%;background:${color}"></i></div></div>`;
+  const meals = C.MEALS.map(m => {
+    const items = (day.entries || []).filter(e => e.meal === m);
+    if (!items.length) return '';
+    const mt = sumBy(items, e => C.lineTotals(e).kcal);
+    return `<div class="dp-meal"><div class="row between dp-mh"><b>${C.MEAL_LABELS[m]}</b><span class="num muted">${n0(mt)} kcal</span></div>
+      ${items.map(e => { const lt = C.lineTotals(e); return `<div class="dp-food"><span class="grow">${esc(e.name)}</span><span class="num">${n0(lt.kcal)}</span></div>`; }).join('')}</div>`;
+  }).join('');
+  const ex = dayExerciseList(date);
+  const burned = F.burnedKcal(S, date);
+  const wt = S.weights.find(x => x.date === date);
+  const lifts = (S.lifts || []).filter(l => l.date === date);
+
+  let html = `<div class="dp-h"><div><b>${esc(dayHeading(date))}</b>${day.shift ? ' <span class="sh-tag">On shift</span>' : ''}</div><button class="icon-btn" data-act="closeDayPop" aria-label="Close">✕</button></div>
+    <div class="dp-k"><b class="num">${logged ? n0(t.kcal) : '–'}</b><span class="small muted">of ${n0(g.kcal)} kcal${logged ? ` · ${left >= 0 ? n0(left) + ' left' : n0(-left) + ' over'}` : ' · not logged'}</span></div>
+    <div class="mtrack big"><i style="width:${Math.min(100, (t.kcal / g.kcal) * 100)}%;background:${t.kcal > g.kcal ? 'var(--flame)' : 'var(--kcal)'}"></i><span class="floor" style="left:${Math.min(100, (g.kcalFloor / g.kcal) * 100)}%"></span></div>
+    <div class="dp-macros">${macro('Protein', 'protein', g.protein, 'var(--p)')}${macro('Carbs', 'carbs', g.carbs, 'var(--c)')}${macro('Fat', 'fat', g.fat, 'var(--f)')}</div>`;
+  html += `<div class="dp-sec"><div class="subt">Food</div>${meals || '<div class="tiny muted">No food logged.</div>'}</div>`;
+  html += `<div class="dp-sec"><div class="subt">Exercise${burned ? ` · ${n0(burned)} kcal burned` : ''}</div>${ex.map(x => {
+    const bits = [x.minutes ? F.minutesText(x.minutes) : '', x.miles ? `${g1(x.miles)} mi` : '', x.session ? `EH #${esc(String(x.session).replace(/^#/, ''))}` : ''].filter(Boolean).join(' · ');
+    return `<div class="dp-food"><span class="grow">${esc(x.name)}${bits ? ` <span class="tiny muted">${bits}</span>` : ''}</span><span class="num">${x.kcal ? n0(x.kcal) + ' kcal' : ''}</span></div>`;
+  }).join('') || '<div class="tiny muted">No exercise logged.</div>'}</div>`;
+  if (lifts.length) html += `<div class="dp-sec"><div class="subt">Lifts</div>${lifts.map(l => `<div class="dp-food"><span class="grow">${esc(l.name)}${l.perSide ? ' <span class="tiny muted">per side</span>' : ''}</span><span class="num">${g1(l.weight)} lb${l.repsText ? ` × ${esc(l.repsText)}` : l.reps ? ` × ${g1(l.reps)}` : ''}${l.setsKnown && l.sets > 1 ? ` × ${l.sets}` : ''}</span></div>`).join('')}</div>`;
+  if (wt) html += `<div class="dp-sec row between"><span class="subt" style="margin:0">Weight</span><b class="num">${wt.lb.toFixed(1)} lb</b></div>`;
+  html += `<div class="dp-actions"><button class="btn sm" data-act="dayPopDiary" data-date="${date}">Open in diary</button></div>`;
+  dayPopBody.innerHTML = html;
+}
+function openDayPop(date) {
+  if (!C.isDateKey(date) || date > C.dateKey()) return;
+  renderDayPop(date);
+  if (!dayPop.open) dayPop.showModal();
+}
 
 // ---------- workouts ----------
 const ZONE_COLORS = ['#60a5fa', '#34d399', '#fbbf24', '#fb923c', '#f87171'];
@@ -1025,6 +1195,12 @@ const act = {
   },
   editExDate(b) { ui.date = b.dataset.date; openExercise((S.days[ui.date]?.exercise || []).find(x => x.id === b.dataset.id)); },
   goWorkouts() { setTab('workouts'); },
+  openWeek(b) { openWeekView(b.dataset.focus, b.dataset.sunday || null); },
+  wkPrev() { shiftWeek(-1); },
+  wkNext() { shiftWeek(1); },
+  dayPop(b) { openDayPop(b.dataset.date); },
+  closeDayPop() { if (dayPop.open) dayPop.close(); },
+  dayPopDiary(b) { if (dayPop.open) dayPop.close(); closeSheet(); setDate(b.dataset.date); setTab('diary'); },
   setRange(b) { ui.ranges ||= {}; ui.ranges[b.dataset.chart] = b.dataset.k; render(); },
   toggleFav(b) {
     const id = b.dataset.id; S.favorites ||= [];
@@ -1477,6 +1653,10 @@ function onSwipe(el, handler) {
   }, { passive: true });
 }
 onSwipe($('#weekStrip'), dir => moveWeek(dir));
+// Week view sheet: swipe left -> previous week, swipe right -> next week.
+onSwipe(sheetBody, (dir) => { if (sheet.open && $('#wkBody')) shiftWeek(dir === 1 ? -1 : 1); });
+dayPop.addEventListener('click', e => { if (e.target === dayPop) dayPop.close(); });
+dayPop.addEventListener('click', onAct);
 onSwipe(view, (dir, target) => {
   if (ui.tab !== 'diary' || sheet.open) return;
   const card = target?.closest?.('.mealcard');

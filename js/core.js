@@ -63,10 +63,14 @@ export function friendlyDate(key, today = dateKey()) {
   if (diff === 0) return 'Today';
   if (diff === -1) return 'Yesterday';
   if (diff === 1) return 'Tomorrow';
+  return mdDate(key, today);
+}
+
+/** M/D date, e.g. 9/1 or 12/5 (adds /YY only for other years). Used for every displayed date. */
+export function mdDate(key, today = dateKey()) {
   const d = parseKey(key);
-  const opts = { weekday: 'short', month: 'short', day: 'numeric' };
-  if (d.getFullYear() !== parseKey(today).getFullYear()) opts.year = 'numeric';
-  return d.toLocaleDateString('en-US', opts);
+  const s = `${d.getMonth() + 1}/${d.getDate()}`;
+  return d.getFullYear() !== parseKey(today).getFullYear() ? `${s}/${String(d.getFullYear()).slice(-2)}` : s;
 }
 
 /** Meal that fits a time of day. */

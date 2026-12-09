@@ -1,4 +1,5 @@
 // Lightweight hand-rolled SVG charts (no library, no CDN).
+import { mdDate } from './core.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function niceMax(v) {
@@ -8,11 +9,8 @@ function niceMax(v) {
   const m = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
   return m * p;
 }
-function xLabel(date, n) {
-  const d = new Date(date + 'T12:00:00');
-  if (n <= 7) return d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 2);
-  if (n <= 31) return String(d.getDate());
-  return d.toLocaleDateString('en-US', { month: 'short' });
+function xLabel(date) {
+  return mdDate(date);
 }
 function labelIdx(n, max = 7) {
   if (n <= max) return new Set(Array.from({ length: n }, (_, i) => i));
@@ -26,7 +24,7 @@ function labelIdx(n, max = 7) {
  * Bar chart with optional goal / floor lines and average line.
  * points: [{date, value, logged?}]
  */
-export function barChart(points, { goal = null, floor = null, avg = null, color = 'var(--kcal)', height = 150, unit = '' } = {}) {
+export function barChart(points, { goal = null, floor = null, avg = null, color = 'var(--kcal)', height = 150, unit = '', dayKeys = false } = {}) {
   const W = 340, H = height, L = 34, R = 6, T = 8, B = 20;
   const n = points.length;
   const maxV = niceMax(Math.max(goal || 0, floor || 0, ...points.map(p => p.value || 0)) * 1.05);
@@ -41,19 +39,20 @@ export function barChart(points, { goal = null, floor = null, avg = null, color 
     s += `<line class="grid" x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}"/><text class="ax" x="${L - 4}" y="${yy + 3}" text-anchor="end">${Math.round(maxV * f)}</text>`;
   }
   points.forEach((p, i) => {
-    if (p.value > 0) s += `<rect x="${x(i) - bw / 2}" y="${y(p.value)}" width="${bw}" height="${T + ih - y(p.value)}" rx="${Math.min(3, bw / 2)}" fill="${color}" opacity="${p.future ? 0.3 : 0.9}"><title>${esc(p.date)}: ${Math.round(p.value)}${unit}</title></rect>`;
-    if (labs.has(i)) s += `<text class="ax" x="${x(i)}" y="${H - 5}" text-anchor="middle">${xLabel(p.date, n)}</text>`;
+    if (p.value > 0) s += `<rect x="${x(i) - bw / 2}" y="${y(p.value)}" width="${bw}" height="${T + ih - y(p.value)}" rx="${Math.min(3, bw / 2)}" fill="${color}" opacity="${p.future ? 0.3 : 0.9}"><title>${esc(mdDate(p.date))}: ${Math.round(p.value)}${unit}</title></rect>`;
+    if (labs.has(i)) s += `<text class="ax" x="${x(i)}" y="${H - 5}" text-anchor="middle">${xLabel(p.date)}</text>`;
   });
   // Reference lines; labels are stacked vertically when the lines are close together.
   const refs = [['goal', goal, 'Goal'], ['floor', floor, 'Floor'], ['avg', avg, 'Avg']].filter(r => r[1]).map(([cls, v, lab]) => ({ cls, v, text: `${lab} ${Math.round(v)}`, y: y(v) - 3 }));
   refs.sort((a, b) => a.y - b.y);
   for (let i = 1; i < refs.length; i++) if (refs[i].y - refs[i - 1].y < 10) refs[i].y = refs[i - 1].y + 10;
   for (const r of refs) s += `<line class="${r.cls}" x1="${L}" x2="${W - R}" y1="${y(r.v)}" y2="${y(r.v)}"/>`;
+  if (dayKeys) points.forEach((p, i) => { if (!p.future) s += `<rect class="dayhit" data-act="dayPop" data-date="${esc(p.date)}" x="${L + i * (iw / Math.max(n, 1))}" y="0" width="${iw / Math.max(n, 1)}" height="${H}" fill="transparent"/>`; });
   return s + '</svg>';
 }
 
 /** Grouped bars per day for macros (grams): [{date, protein, carbs, fat}] */
-export function groupedBars(points, keys, { height = 150 } = {}) {
+export function groupedBars(points, keys, { height = 150, dayKeys = false } = {}) {
   const W = 340, H = height, L = 34, R = 6, T = 8, B = 20;
   const n = points.length;
   const maxV = niceMax(Math.max(1, ...points.flatMap(p => keys.map(k => p[k.key] || 0))) * 1.05);
@@ -69,10 +68,11 @@ export function groupedBars(points, keys, { height = 150 } = {}) {
     keys.forEach((k, j) => {
       const v = p[k.key] || 0;
       const xx = cx + (j - (keys.length - 1) / 2) * bw - bw / 2 + bw / 2;
-      if (v > 0) s += `<rect x="${xx - bw / 2}" y="${y(v)}" width="${bw * 0.9}" height="${T + ih - y(v)}" fill="${k.color}" opacity="0.9"><title>${esc(p.date)} ${k.label}: ${Math.round(v)} g</title></rect>`;
+      if (v > 0) s += `<rect x="${xx - bw / 2}" y="${y(v)}" width="${bw * 0.9}" height="${T + ih - y(v)}" fill="${k.color}" opacity="0.9"><title>${esc(mdDate(p.date))} ${k.label}: ${Math.round(v)} g</title></rect>`;
     });
-    if (labs.has(i)) s += `<text class="ax" x="${cx}" y="${H - 5}" text-anchor="middle">${xLabel(p.date, n)}</text>`;
+    if (labs.has(i)) s += `<text class="ax" x="${cx}" y="${H - 5}" text-anchor="middle">${xLabel(p.date)}</text>`;
   });
+  if (dayKeys) points.forEach((p, i) => { s += `<rect class="dayhit" data-act="dayPop" data-date="${esc(p.date)}" x="${L + i * slot}" y="0" width="${slot}" height="${H}" fill="transparent"/>`; });
   return s + '</svg>';
 }
 
@@ -119,8 +119,8 @@ export function lineChart(points, { height = 160, color = 'var(--kcal)', trendCo
   const trendPts = points.map((p, i) => (p.trend != null ? `${x(i)},${y(p.trend)}` : null)).filter(Boolean);
   if (trendPts.length > 1) s += `<polyline class="trend" points="${trendPts.join(' ')}" fill="none" stroke="${trendColor}" stroke-width="2.2" stroke-linejoin="round"/>`;
   points.forEach((p, i) => {
-    if (p.value != null) s += `<circle cx="${x(i)}" cy="${y(p.value)}" r="${n > 60 ? 1.8 : 3}" fill="${color}" opacity="0.75"><title>${esc(p.date)}: ${p.value}${unit}${p.trend != null ? ` (trend ${p.trend.toFixed(digits)})` : ''}</title></circle>`;
-    if (labs.has(i)) { const d = new Date(p.date + 'T12:00:00'); s += `<text class="ax" x="${x(i)}" y="${H - 5}" text-anchor="middle">${d.toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })}</text>`; }
+    if (p.value != null) s += `<circle cx="${x(i)}" cy="${y(p.value)}" r="${n > 60 ? 1.8 : 3}" fill="${color}" opacity="0.75"><title>${esc(mdDate(p.date))}: ${p.value}${unit}${p.trend != null ? ` (trend ${p.trend.toFixed(digits)})` : ''}</title></circle>`;
+    if (labs.has(i)) s += `<text class="ax" x="${x(i)}" y="${H - 5}" text-anchor="middle">${mdDate(p.date)}</text>`;
   });
   return s + '</svg>';
 }

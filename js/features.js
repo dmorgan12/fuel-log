@@ -3,7 +3,7 @@
 // Pure functions only (no DOM), unit-tested in Node.
 import {
   num, round1, uid, dateKey, addDays, daysBetween, isDateKey, sundayOf, parseKey,
-  dayStatus, lineTotals, DEFAULT_GOALS, MEALS,
+  dayStatus, lineTotals, DEFAULT_GOALS, MEALS, mdDate,
 } from './core.js';
 
 // ---------- collections ----------
@@ -197,7 +197,7 @@ export function sundayWeeks(today, n) {
   return Array.from({ length: n }, (_, i) => addDays(s, -7 * (n - 1 - i)));
 }
 export function weekRangeLabel(sunday) {
-  const f = (k) => parseKey(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const f = (k) => mdDate(k);
   return `${f(sunday)} – ${f(addDays(sunday, 6))}`;
 }
 
