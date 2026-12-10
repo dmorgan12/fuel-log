@@ -762,26 +762,95 @@ function openDayPop(date) {
 // ---------- workouts ----------
 const ZONE_COLORS = ['#60a5fa', '#34d399', '#fbbf24', '#fb923c', '#f87171'];
 const ZONE_KEYS = ZONE_COLORS.map((c, i) => ({ label: `Zone ${i + 1}`, color: c }));
+// Workouts tab state (kept in `ui`): woWeek (Sunday), woFilter, woScope ('week'|'all'), woDay, woOpen, woLimit, liftQ, liftAll, liftMetric.
+const WO_FILTERS = [['all', 'All'], ['eh1', 'EH 1'], ['eh2', 'EH 2'], ['eh3', 'EH 3'], ['eh4', 'EH 4'], ['eh5', 'EH 5'], ['eh6', 'EH 6'], ['eh7', 'EH 7'], ['run', 'Runs'], ['lift', 'Lifts']];
+const woSunday = () => ui.woWeek || C.sundayOf(C.dateKey());
+const woPct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
+function woDelta(cur, prev, unit = '') {
+  const d = cur - prev;
+  if (!prev && !cur) return '';
+  const v = Math.abs(d) < 10 ? Math.round(d * 10) / 10 : Math.round(d);
+  return `<i class="${d > 0 ? 'up' : d < 0 ? 'dn' : ''}">${d > 0 ? '+' : ''}${v}${unit} vs last wk</i>`;
+}
+function zoneBar(zones) {
+  const tot = zones.reduce((a, v) => a + C.num(v), 0);
+  if (!(tot > 0)) return '';
+  return `<div class="zbar">${zones.map((v, i) => (v > 0 ? `<i style="width:${(v / tot) * 100}%;background:${ZONE_COLORS[i]}" title="Zone ${i + 1}: ${F.minutesText(v)}"></i>` : '')).join('')}</div>
+    <div class="zones">${zones.map((v, i) => `<div><i style="background:${ZONE_COLORS[i]}"></i><span>Z${i + 1}</span><b class="num">${v > 0 ? F.minutesText(v) : '–'}</b></div>`).join('')}</div>`;
+}
+function liftSetText(l) {
+  return `${g1(l.weight)} lb${l.repsText ? ` × ${esc(l.repsText)}` : l.reps ? ` × ${g1(l.reps)}` : ''}${l.setsKnown !== false && l.sets > 1 ? ` × ${l.sets}` : ''}${l.perSide ? ' /side' : ''}`;
+}
+/** Expanded details for one list item (built lazily when tapped). */
+function woDetailHtml(it) {
+  if (it.kind === 'liftday') {
+    return `<div class="list">${(S.lifts || []).filter(l => l.date === it.date).map(l => `<div class="item" data-act="openLift" data-name="${esc(l.name)}"><span class="grow small">${esc(l.name)}</span><span class="num small">${liftSetText(l)}</span><span class="chev">›</span></div>`).join('')}</div>`;
+  }
+  const w = it.w;
+  const pace = F.paceText(it.miles, it.runMinutes || it.minutes);
+  const chips = [it.minutes ? `<span class="chip">${F.minutesText(it.minutes)}</span>` : '', it.kcal ? `<span class="chip">${n0(it.kcal)} kcal</span>` : (w.kcalEstimate ? `<span class="chip">est. ${esc(w.kcalEstimate)}</span>` : ''),
+    it.miles ? `<span class="chip">${g1(it.miles)} mi</span>` : '', pace ? `<span class="chip">${pace}/mi</span>` : '', w.restingHr ? `<span class="chip">RHR ${n0(w.restingHr)}</span>` : '', w.vo2max ? `<span class="chip">VO₂ ${g1(w.vo2max)}</span>` : ''].filter(Boolean).join('');
+  const splits = F.parseSplits(w.details);
+  const mv = w.movements || [];
+  const named = new Set(mv.map(m => F.canonLiftName(m.name).toLowerCase()));
+  const dayLifts = it.kind === 'workout' ? (S.lifts || []).filter(l => l.date === it.date && !named.has(F.canonLiftName(l.name).toLowerCase())) : [];
+  let h = `<div class="chips">${chips || '<span class="tiny muted">No numbers recorded</span>'}${w.uncertain ? '<span class="unc">uncertain</span>' : ''}</div>`;
+  if ((it.zones || []).some(v => v > 0)) h += `<div class="subt">Heart-rate zones</div>${zoneBar(it.zones)}`;
+  if (splits.length) h += `<div class="subt">Run splits (per mile)</div><div class="chips">${splits.map((x, i) => `<span class="chip"><span class="muted">${i + 1}</span> ${esc(x)}</span>`).join('')}</div>`;
+  if (mv.length) h += `<div class="subt">Moves</div><div class="list mvlist">${mv.map(m => {
+    const load = m.weight ? g1(m.weight) + ' lb' : m.load ? esc(m.load) : '';
+    const bits = [load, m.reps ? esc(m.reps) + ' reps' : '', m.sets ? esc(m.sets) + ' sets' : ''].filter(Boolean).join(' × ');
+    const lift = (S.lifts || []).some(l => F.canonLiftName(l.name).toLowerCase() === F.canonLiftName(m.name).toLowerCase());
+    return `<div class="item" ${lift ? `data-act="openLift" data-name="${esc(F.canonLiftName(m.name))}"` : 'style="cursor:default"'}><div class="grow"><div class="nm">${esc(m.name)}</div>${m.note ? `<div class="tiny muted">${esc(m.note)}</div>` : ''}</div><span class="small num">${bits}${m.perSide ? ' /side' : ''}</span>${lift ? '<span class="chev">›</span>' : ''}</div>`;
+  }).join('')}</div>`;
+  if (dayLifts.length) h += `<div class="subt">Lifts logged ${esc(C.mdDate(it.date))}</div><div class="list">${dayLifts.map(l => `<div class="item" data-act="openLift" data-name="${esc(l.name)}"><span class="grow small">${esc(l.name)}</span><span class="num small">${liftSetText(l)}</span><span class="chev">›</span></div>`).join('')}</div>`;
+  if (w.details) h += `<div class="subt">Notes</div><pre class="wfull">${esc(w.details)}</pre>`;
+  if (it.kind === 'workout') h += `<div class="actions"><button class="btn sm danger" data-act="delWorkout" data-id="${esc(w.id)}">Delete</button><button class="btn sm" data-act="editWorkout" data-id="${esc(w.id)}">Edit</button><button class="btn sm primary" data-act="toggleDone" data-id="${esc(w.id)}">${w.done ? 'Mark not done' : 'Mark done ✓'}</button></div>`;
+  else if (it.kind === 'run') h += `<div class="actions"><button class="btn sm danger" data-act="delRun" data-id="${esc(w.id)}">Delete</button></div>`;
+  else if (it.kind === 'diary') h += `<div class="actions"><button class="btn sm" data-act="editExDate" data-id="${esc(w.id)}" data-date="${esc(it.date)}">Edit</button></div>`;
+  return h;
+}
+function woRow(it) {
+  const w = it.w;
+  const sub = [C.mdDate(it.date), it.eh ? `EH #${it.eh}` : '', it.minutes ? F.minutesText(it.minutes) : '', it.miles ? `${g1(it.miles)} mi` : '', (it.zones || []).some(v => v > 0) ? 'zones' : ''].filter(Boolean).join(' · ');
+  const open = ui.woOpen === it.key;
+  const check = it.kind === 'workout' ? `<button class="done ${w.done ? 'on' : ''}" data-act="toggleDone" data-id="${esc(w.id)}" aria-label="${w.done ? 'Done' : 'Mark done'}" aria-pressed="${w.done ? 'true' : 'false'}">${w.done ? '✓' : ''}</button>` : '<span class="done ph"></span>';
+  return `<div class="worow${open ? ' open' : ''}" data-key="${esc(it.key)}">
+    <div class="item wrow2">${check}<div class="grow" data-act="toggleWo" data-key="${esc(it.key)}"><div class="nm">${esc(it.title)}${w && w.uncertain ? ' <span class="unc">uncertain</span>' : ''}</div><div class="tiny muted">${esc(sub)}</div></div>
+    <span class="num small" data-act="toggleWo" data-key="${esc(it.key)}">${it.kcal ? n0(it.kcal) + ' kcal' : ''}</span><span class="chev" data-act="toggleWo" data-key="${esc(it.key)}">${open ? '⌃' : '⌄'}</span></div>
+    <div class="wodet">${open ? woDetailHtml(it) : ''}</div></div>`;
+}
+function liftListHtml() {
+  const lifts = F.liftHistory(S.lifts);
+  const q = (ui.liftQ || '').trim().toLowerCase();
+  let rows = lifts.map(l => ({ l, last: l.sets[l.sets.length - 1] })).sort((a, b) => (a.last.date < b.last.date ? 1 : -1));
+  if (q) rows = rows.filter(r => r.l.name.toLowerCase().includes(q));
+  const total = rows.length;
+  if (!q && !ui.liftAll) rows = rows.slice(0, 6);
+  const sessions = (l) => new Set(l.sets.map(s => s.date)).size;
+  return rows.map(({ l, last }) => `<div class="item" data-act="openLift" data-name="${esc(l.name)}"><div class="grow"><div class="nm">${esc(l.name)}</div><div class="tiny muted">last ${esc(C.mdDate(last.date))} · best ${g1(l.bestWeight)} lb · ${sessions(l)} session${sessions(l) === 1 ? '' : 's'}</div></div><span class="small num">${liftSetText(last)}</span><span class="chev">›</span></div>`).join('')
+    + (total > rows.length ? `<button class="txt wo-more" data-act="liftAll">Show all ${total} lifts</button>` : (ui.liftAll && !q && total > 6 ? '<button class="txt wo-more" data-act="liftAll">Show fewer</button>' : ''))
+    || '<div class="empty small">No lifts match.</div>';
+}
+
 function renderWorkouts() {
   const today = C.dateKey();
+  const sun = woSunday();
+  const thisSun = C.sundayOf(today);
+  const items = F.trainingItems(S);
+  const wk = F.weekTraining(S, items, sun);
+  const prev = F.weekTraining(S, items, C.addDays(sun, -7));
   const weeks = F.sundayWeeks(today, 8);
-  const wstats = F.workoutsPerWeek(S, today, 8);
-  const wpw = wstats.weeks;
-  const burnedWeek = weeks.map(sun => { let k = 0; for (let i = 0; i < 7; i++) k += F.burnedKcal(S, C.addDays(sun, i)); return { date: sun, value: k }; });
-  const minWeek = weeks.map(sun => { let k = 0; for (let i = 0; i < 7; i++) k += F.trainingMinutes(S, C.addDays(sun, i)); return { date: sun, value: k }; });
-  const milesWeek = weeks.map(sun => { const end = C.addDays(sun, 6); const rs = [...(S.runs || []), ...(S.workouts || []).filter(w => C.num(w.miles) > 0)].filter(r => r.date >= sun && r.date <= end); const miles = rs.reduce((a, r) => a + C.num(r.miles), 0); const mins = rs.reduce((a, r) => a + C.num(r.runMinutes || r.minutes), 0); return { date: sun, value: miles, pace: F.paceText(miles, mins) }; });
-  const zonesWeek = weeks.map(sun => { const z = [0, 0, 0, 0, 0]; for (let i = 0; i < 7; i++) F.zonesForDay(S, C.addDays(sun, i)).forEach((v, j) => { z[j] += v; }); const d = C.parseKey(sun); return { label: F.weekRangeLabel(sun), short: `${d.getMonth() + 1}/${d.getDate()}`, values: z }; });
-  const thisWeekBurn = burnedWeek[burnedWeek.length - 1].value;
-  const todayBurn = F.burnedKcal(S, today);
+  const wpw = F.workoutsPerWeek(S, today, 8);
+  const burnedWeek = weeks.map(w0 => { let k = 0; for (let i = 0; i < 7; i++) k += F.burnedKcal(S, C.addDays(w0, i)); return { date: w0, value: k }; });
+  const minWeek = weeks.map(w0 => { let k = 0; for (let i = 0; i < 7; i++) k += F.trainingMinutes(S, C.addDays(w0, i)); return { date: w0, value: k }; });
+  const milesWeek = weeks.map(w0 => { const end = C.addDays(w0, 6); const rs = [...(S.runs || []), ...(S.workouts || []).filter(w => C.num(w.miles) > 0)].filter(r => r.date >= w0 && r.date <= end); const miles = rs.reduce((a, r) => a + C.num(r.miles), 0); const mins = rs.reduce((a, r) => a + C.num(r.runMinutes || r.minutes), 0); return { date: w0, value: miles, pace: F.paceText(miles, mins) }; });
+  const zonesWeek = weeks.map(w0 => { const z = [0, 0, 0, 0, 0]; for (let i = 0; i < 7; i++) F.zonesForDay(S, C.addDays(w0, i)).forEach((v, j) => { z[j] += v; }); return { date: w0, label: F.weekRangeLabel(w0), short: C.mdDate(w0), values: z }; });
   const trend = F.smoothedWeights(S.weights);
   const last = trend[trend.length - 1];
-  const lifts = F.liftHistory(S.lifts);
-  const selLift = ui.liftSel && lifts.some(l => l.name === ui.liftSel) ? ui.liftSel : lifts[0]?.name;
-  const lh = lifts.find(l => l.name === selLift);
   const allW = [...(S.workouts || [])].sort((a, b) => (a.date < b.date ? 1 : -1));
-  const vitals = [...allW].filter(w => w.restingHr || w.vo2max);
+  const vitals = allW.filter(w => w.restingHr || w.vo2max);
   const rhr = vitals.find(w => w.restingHr), vo2 = vitals.find(w => w.vo2max);
-  const tw = (S.workouts || []).filter(w => w.date === today);
 
   let html = `<div class="wactions">
       <button class="btn sm" data-act="addWorkout">+ Workout</button>
@@ -789,73 +858,105 @@ function renderWorkouts() {
       <button class="btn sm" data-act="addRun">+ Run</button>
       <button class="btn sm" data-act="wWeight">+ Weight</button>
     </div>`;
-  if (tw.length) html += `<section class="pcard todayw"><div class="pc-h"><h3>Today's workout</h3></div>${tw.map(workoutRow).join('')}</section>`;
 
-  html += `<section class="ov"><div class="ov-h"><h2>Training</h2><span class="small muted">${esc(F.weekRangeLabel(weeks[weeks.length - 1]))}</span></div>
+  // Week strip + weekly summary (Sunday–Saturday, like Today)
+  const strip = wk.days.map((d, i) => {
+    const has = d.count > 0;
+    const cls = ['wday', d.date === ui.woDay ? 'sel' : '', d.date === today ? 'today' : '', has ? 'has' : ''].filter(Boolean).join(' ');
+    return `<button class="${cls}" data-act="woDay" data-date="${d.date}" aria-pressed="${d.date === ui.woDay}" aria-label="${WD_NAMES[i]} ${esc(C.mdDate(d.date))}${has ? ', ' + d.count + ' workout' + (d.count === 1 ? '' : 's') : ''}">
+      <span class="tdot"></span><span class="wl">${WD_LETTERS[i]}</span><span class="wn">${has ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>' : ''}</span></button>`;
+  }).join('');
+  const sess = [...wk.sessions.map(n => `EH #${n}`), ...(wk.runCount ? [`${wk.runCount} run${wk.runCount === 1 ? '' : 's'}`] : [])];
+  html += `<section class="ov woswipe" id="woWeek">
+    <div class="wo-nav"><button class="warrow" data-act="woPrev" aria-label="Previous week">‹</button>
+      <div class="wo-t"><b class="num">${esc(C.mdDate(sun))} – ${esc(C.mdDate(C.addDays(sun, 6)))}</b><span class="tiny muted">${sun === thisSun ? 'This week' : '<button class="txt" data-act="woThis">Back to this week</button>'}</span></div>
+      <button class="warrow" data-act="woNext" aria-label="Next week" ${sun >= thisSun ? 'disabled' : ''}>›</button></div>
+    <div class="wo-strip">${strip}</div>
     <div class="ov-grid">
-      <div><b class="num">${n0(todayBurn)}</b><span>kcal burned today</span></div>
-      <div><b class="num">${n0(thisWeekBurn)}</b><span>kcal burned this week</span></div>
-      <div><b class="num">${F.minutesText(minWeek[minWeek.length - 1].value)}</b><span>training this week</span></div>
-      <div><b class="num">${wstats.streak}</b><span>week workout streak</span></div>
-      <div><b class="num">${milesWeek[milesWeek.length - 1].value.toFixed(1)}</b><span>miles this week</span></div>
-    </div></section>`;
+      <div><b class="num">${wk.workouts}</b><span>workouts · ${wk.activeDays}/7 days</span>${woDelta(wk.workouts, prev.workouts)}</div>
+      <div><b class="num">${F.minutesText(wk.minutes)}</b><span>training time</span>${woDelta(Math.round(wk.minutes), Math.round(prev.minutes), ' min')}</div>
+      <div><b class="num">${n0(wk.kcal)}</b><span>kcal burned</span>${woDelta(Math.round(wk.kcal), Math.round(prev.kcal))}</div>
+      <div><b class="num">${wk.miles ? g1(wk.miles) : '0'}</b><span>miles${wk.pace ? ` · ${wk.pace}/mi` : ''}</span>${woDelta(Math.round(wk.miles * 10) / 10, Math.round(prev.miles * 10) / 10, ' mi')}</div>
+      <div><b class="num">${wk.liftSets}</b><span>lift sets</span></div>
+      <div><b class="num">${wpw.streak}</b><span>week streak</span></div>
+    </div>
+    ${wk.zones.some(v => v > 0) ? `<div class="subt">Heart-rate zones this week</div>${zoneBar(wk.zones)}` : ''}
+    ${sess.length ? `<div class="chips" style="margin-top:8px">${sess.map(x => `<span class="chip">${esc(x)}</span>`).join('')}</div>` : ''}
+  </section>`;
 
-  html += `<section class="pcard"><div class="pc-h"><h3>Calories burned</h3><span class="small muted">per week</span></div>${CH.barChart(burnedWeek, { color: 'var(--flame)' })}</section>`;
-  html += `<section class="pcard"><div class="pc-h"><h3>Training load</h3><span class="small muted">minutes per week</span></div>${CH.barChart(minWeek, { color: 'var(--c)', unit: ' min' })}
-    <div class="legend"><span>This week <b class="num">${F.minutesText(minWeek[minWeek.length - 1].value)}</b></span></div></section>`;
+  // Filters + list
+  const scope = ui.woScope === 'all' ? 'all' : 'week';
+  const filter = ui.woFilter || 'all';
+  let list = F.filterItems(items, filter);
+  if (scope === 'week') list = list.filter(i => i.date >= sun && i.date <= C.addDays(sun, 6));
+  if (ui.woDay && scope === 'week') list = list.filter(i => i.date === ui.woDay);
+  const total = list.length;
+  const limit = ui.woLimit || 25;
+  html += `<section class="pcard woswipe" id="woList"><div class="pc-h"><h3>Workouts</h3>
+      <div class="seg mini"><button data-act="woScope" data-k="week" class="${scope === 'week' ? 'on' : ''}">Week</button><button data-act="woScope" data-k="all" class="${scope === 'all' ? 'on' : ''}">All time</button></div></div>
+    <div class="fchips">${WO_FILTERS.map(([k, l]) => `<button class="fchip${filter === k ? ' on' : ''}" data-act="woFilter" data-k="${k}">${l}</button>`).join('')}</div>
+    ${ui.woDay && scope === 'week' ? `<div class="tiny muted" style="margin:6px 0">Showing ${esc(C.mdDate(ui.woDay))} only · <button class="txt" data-act="woDay" data-date="${ui.woDay}">show whole week</button></div>` : ''}
+    <div class="list">${list.slice(0, limit).map(woRow).join('') || `<div class="empty small">${scope === 'week' ? 'Nothing logged for this view. Try All time, another week, or tap + Workout.' : 'No matches.'}</div>`}</div>
+    ${total > limit ? `<button class="txt wo-more" data-act="woMore">Show ${Math.min(25, total - limit)} more (${total - limit} left)</button>` : ''}</section>`;
 
-  // Weight
+  // Lifts
+  html += `<section class="pcard"><div class="pc-h"><h3>Lifts</h3><span class="small muted">tap for progression</span></div>
+    <input type="search" id="liftQ" class="liftq" placeholder="Search ${F.liftHistory(S.lifts).length} lifts" value="${esc(ui.liftQ || '')}" autocomplete="off">
+    <div class="list" id="liftList">${liftListHtml()}</div></section>`;
+
+  // Weekly charts (tap a bar to jump to that week)
+  html += `<section class="pcard"><div class="pc-h"><h3>Calories burned</h3><span class="small muted">per week · tap a bar</span></div>${CH.barChart(burnedWeek, { color: 'var(--flame)', hit: 'woJump' })}</section>`;
+  html += `<section class="pcard"><div class="pc-h"><h3>Training load</h3><span class="small muted">minutes per week</span></div>${CH.barChart(minWeek, { color: 'var(--c)', unit: ' min', hit: 'woJump' })}</section>`;
   const wToday = S.weights.find(x => x.date === today);
   html += `<section class="pcard"><div class="pc-h"><h3>Weight</h3><span class="small muted">${last ? `trend ${last.avg.toFixed(1)} lb` : ''}</span></div>
     ${CH.lineChart(trend.slice(-60).map(p => ({ date: p.date, value: p.lb, trend: p.avg })), { unit: ' lb' })}
     <div class="legend"><span><i class="dotc" style="background:var(--kcal)"></i>Weigh-ins</span><span><i class="linec" style="background:var(--p)"></i>7-day average (0.1 lb)</span></div>
     <div class="row" style="margin-top:8px;gap:8px"><input type="date" id="wwDate" value="${today}"><input type="number" inputmode="decimal" step="0.1" id="wwLb" placeholder="lb" value="${wToday ? wToday.lb : ''}"><button class="btn sm primary" data-act="wwSave">Save</button></div>
     <div class="list" style="margin-top:6px">${[...trend].reverse().slice(0, 5).map(p => `<div class="item" style="cursor:default"><span class="grow small">${esc(C.friendlyDate(p.date))}</span><span class="num">${p.lb.toFixed(1)} lb</span><span class="small muted num" style="width:76px;text-align:right">avg ${p.avg.toFixed(1)}</span><button class="icon-btn" data-act="delWeight" data-date="${p.date}" aria-label="Delete">✕</button></div>`).join('')}</div></section>`;
-
-  // Lifts
-  html += `<section class="pcard"><div class="pc-h"><h3>Lifts</h3>${lifts.length ? `<select id="liftSel" class="minsel">${lifts.map(l => `<option ${l.name === selLift ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>` : ''}</div>`;
-  if (lh) {
-    const pts = lh.sets.map(s => ({ date: s.date, value: s.e1rm > 0 ? Math.round(s.e1rm * 10) / 10 : null }));
-    html += `<div class="legend" style="margin-bottom:4px"><span>Best <b class="num">${g1(lh.bestWeight)} lb</b></span><span>Best est. 1RM <b class="num">${g1(lh.bestE1rm)} lb</b></span></div>
-      ${CH.lineChart(pts, { color: 'var(--f)', trendColor: 'var(--f)', unit: ' lb', digits: 0 })}
-      <div class="tiny muted">Estimated 1RM (Epley: weight × (1 + reps ÷ 30))</div>
-      <div class="list" style="margin-top:6px">${[...lh.sets].reverse().slice(0, 8).map(s => `<div class="item" style="cursor:default"><span class="grow small"><span class="ldate">${esc(C.friendlyDate(s.date))}</span></span><span class="num">${s.perSide ? '<div class="tiny muted">per side</div>' : ''}${g1(s.weight)} lb${s.repsText ? ` × ${esc(s.repsText)}` : s.reps ? ` × ${g1(s.reps)}` : ''}${s.sets > 1 && s.setsKnown !== false ? ` × ${s.sets}` : ''}</span><span class="small muted num" style="width:70px;text-align:right">${s.e1rm > 0 ? '1RM ' + g1(s.e1rm) : ''}</span>${s.prWeight || s.prE1rm ? '<span class="pr">PR</span>' : ''}<button class="icon-btn" data-act="delLift" data-id="${esc(s.id)}" aria-label="Delete">✕</button></div>`).join('')}</div>`;
-  } else html += '<div class="empty small">No lifts yet. Tap + Lift.</div>';
-  html += `</section>`;
-
-  // Runs
-  html += `<section class="pcard"><div class="pc-h"><h3>Miles run</h3><span class="small muted">per week</span></div>${CH.barChart(milesWeek, { color: 'var(--kcal)' })}
-    <div class="pacewk">${milesWeek.map(w => `<span class="num">${w.value ? `${w.value.toFixed(1)} mi${w.pace ? ` · ${w.pace}/mi` : ''}` : '–'}</span>`).join('')}</div>
-    <div class="list" style="margin-top:6px">${[...(S.runs || []), ...(S.workouts || []).filter(w => C.num(w.miles) > 0)].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 6).map(r => { const pm = r.runMinutes || r.minutes; return `<div class="item" style="cursor:default"><span class="grow small">${esc(C.friendlyDate(r.date))}${r.title ? ` · ${esc(r.title)}` : ''}</span><span class="num">${g1(r.miles)} mi</span><span class="small muted num" style="width:80px;text-align:right">${F.paceText(r.miles, pm) ? F.paceText(r.miles, pm) + '/mi' : ''}</span>${(S.runs || []).includes(r) ? `<button class="icon-btn" data-act="delRun" data-id="${esc(r.id)}" aria-label="Delete">✕</button>` : ''}</div>`; }).join('')}</div></section>`;
-
-  // HR zones
+  html += `<section class="pcard"><div class="pc-h"><h3>Miles run</h3><span class="small muted">per week · tap a bar</span></div>${CH.barChart(milesWeek, { color: 'var(--kcal)', hit: 'woJump' })}
+    <div class="pacewk">${milesWeek.map(w => `<span class="num">${w.value ? `${w.value.toFixed(1)} mi${w.pace ? ` · ${w.pace}/mi` : ''}` : '–'}</span>`).join('')}</div></section>`;
   const zw = zonesWeek[zonesWeek.length - 1].values;
-  html += `<section class="pcard"><div class="pc-h"><h3>Heart-rate zones</h3><span class="small muted">minutes per week</span></div>${CH.stackedBars(zonesWeek, ZONE_KEYS, { unit: ' min' })}
-    <div class="zones">${ZONE_KEYS.map((k, i) => `<div><i style="background:${k.color}"></i><span>${k.label}</span><b class="num">${F.minutesText(zw[i])}</b></div>`).join('')}</div>
-    ${(S.workouts || []).concat(S.runs || []).filter(w => (w.zones || []).some(v => v > 0)).length ? `<div class="subt" style="margin-top:8px">Per workout</div><div class="list">${(S.workouts || []).concat(S.runs || []).filter(w => (w.zones || []).some(v => v > 0)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 6).map(w => `<div class="item" style="cursor:default"><span class="grow small">${esc(C.friendlyDate(w.date))} · ${esc(w.title || 'Run')}</span><span class="zmini">${w.zones.map((v, i) => `<i style="background:${ZONE_COLORS[i]}" title="Zone ${i + 1}">${Math.round(v)}</i>`).join('')}</span></div>`).join('')}</div>` : ''}</section>`;
-
-  // Vitals
+  html += `<section class="pcard"><div class="pc-h"><h3>Heart-rate zones</h3><span class="small muted">minutes per week · tap a bar</span></div>${CH.stackedBars(zonesWeek, ZONE_KEYS, { unit: ' min', hit: 'woJump' })}
+    <div class="zones">${ZONE_KEYS.map((k, i) => `<div><i style="background:${k.color}"></i><span>${k.label}</span><b class="num">${F.minutesText(zw[i])}</b></div>`).join('')}</div></section>`;
   html += `<section class="pcard"><div class="pc-h"><h3>Resting HR & VO₂max</h3></div><div class="ov-grid two-c">
-      <div><b class="num">${rhr ? n0(rhr.restingHr) : '–'}</b><span>resting HR${rhr ? ` · ${esc(C.friendlyDate(rhr.date))}` : ''}</span></div>
-      <div><b class="num">${vo2 ? g1(vo2.vo2max) : '–'}</b><span>VO₂max${vo2 ? ` · ${esc(C.friendlyDate(vo2.date))}` : ''}</span></div></div></section>`;
-
-  // Workout log
-  const diaryEx = Object.entries(S.days || {}).flatMap(([d, day]) => (day.exercise || []).map(x => ({ ...x, date: d, diary: true })));
-  const log = [...allW.map(w => ({ ...w })), ...diaryEx.map(x => ({ id: x.id, date: x.date, title: x.type, minutes: x.minutes, kcal: x.kcal, diary: true }))].sort((a, b) => (a.date < b.date ? 1 : -1));
-  html += `<section class="pcard"><div class="pc-h"><h3>Workout log</h3><span class="small muted">${log.length} total</span></div>
-    <div class="list">${log.slice(0, 15).map(w => w.diary
-      ? `<div class="item" data-act="editExDate" data-id="${esc(w.id)}" data-date="${w.date}"><span class="grow"><span class="nm">${esc(w.title)}</span><div class="tiny muted">${esc(C.friendlyDate(w.date))}${w.minutes ? ` · ${g1(w.minutes)} min` : ''}</div></span><span class="num">${w.kcal ? n0(w.kcal) + ' kcal' : ''}</span></div>`
-      : workoutRow(w)).join('') || '<div class="empty small">No workouts yet. Tap + Workout, or have an assistant send one.</div>'}</div></section>`;
+      <div><b class="num">${rhr ? n0(rhr.restingHr) : '–'}</b><span>resting HR${rhr ? ` · ${esc(C.mdDate(rhr.date))}` : ''}</span></div>
+      <div><b class="num">${vo2 ? g1(vo2.vo2max) : '–'}</b><span>VO₂max${vo2 ? ` · ${esc(C.mdDate(vo2.date))}` : ''}</span></div></div></section>`;
   view.innerHTML = html;
-  $('#liftSel')?.addEventListener('change', e => { ui.liftSel = e.target.value; renderWorkouts(); });
+  $('#liftQ')?.addEventListener('input', e => { ui.liftQ = e.target.value; const l = $('#liftList'); if (l) l.innerHTML = liftListHtml(); });
 }
-function workoutRow(w) {
-  const zt = (w.zones || []).reduce((a, v) => a + v, 0);
-  const sub = [C.friendlyDate(w.date), w.session ? `EH #${w.session.replace(/^#/, '')}` : '', w.minutes ? F.minutesText(w.minutes) : '', w.miles ? `${g1(w.miles)} mi` : '', zt ? `zones ${Math.round(zt)} min` : ''].filter(Boolean).join(' · ');
-  return `<div class="item wrow2"><button class="done ${w.done ? 'on' : ''}" data-act="toggleDone" data-id="${esc(w.id)}" aria-label="${w.done ? 'Done' : 'Mark done'}" aria-pressed="${w.done ? 'true' : 'false'}">${w.done ? '✓' : ''}</button>
-    <div class="grow" data-act="openWorkout" data-id="${esc(w.id)}"><div class="nm">${esc(w.title)}${w.uncertain ? ' <span class="unc" title="Some details are uncertain">uncertain</span>' : ''}</div><div class="tiny muted">${esc(sub)}</div></div>
-    <span class="num">${w.kcal ? n0(w.kcal) + ' kcal' : w.kcalEstimate ? `<span class="tiny muted">est. ${esc(w.kcalEstimate)}</span>` : ''}</span></div>`;
+function woSetWeek(sun) { ui.woWeek = sun; ui.woDay = null; ui.woOpen = null; ui.woLimit = 25; renderWorkouts(); }
+function woShift(dir) {
+  const next = C.addDays(woSunday(), 7 * dir);
+  if (next > C.sundayOf(C.dateKey())) return;
+  woSetWeek(next);
+  const el = $('#woWeek'); if (el) { el.classList.add(dir < 0 ? 'slide-r' : 'slide-l'); setTimeout(() => el.classList.remove('slide-r', 'slide-l'), 250); }
 }
+
+/** Lift progression sheet. */
+function openLiftSheet(name) {
+  const lifts = (S.lifts || []).filter(l => F.canonLiftName(l.name).toLowerCase() === F.canonLiftName(name).toLowerCase());
+  const lh = F.liftHistory(lifts)[0];
+  ui.liftSel = name;
+  if (!lh) return;
+  const metric = ui.liftMetric || 'weight';
+  const sess = F.liftSessions(lh.sets);
+  const key = metric === 'e1rm' ? 'e1rm' : metric === 'volume' ? 'volume' : 'weight';
+  const pts = sess.map(s => { const v = s[key] > 0 ? Math.round(s[key] * 10) / 10 : null; return { date: s.date, value: v, trend: v }; });
+  const lastS = lh.sets[lh.sets.length - 1];
+  const first = sess[0], lastSess = sess[sess.length - 1];
+  const gain = first && lastSess && sess.length > 1 ? lastSess.weight - first.weight : null;
+  const seg = [['weight', 'Weight'], ['e1rm', 'Est. 1RM'], ['volume', 'Volume']].map(([k, l]) => `<button data-act="liftMetric" data-k="${k}" data-name="${esc(name)}" class="${metric === k ? 'on' : ''}">${l}</button>`).join('');
+  openSheet(`<div class="sheet-h"><h2>${esc(lh.name)}</h2><button class="icon-btn" data-act="close" aria-label="Close">✕</button></div>
+    <div class="ov-grid"><div><b class="num">${g1(lh.bestWeight)} lb</b><span>best weight</span></div><div><b class="num">${lh.bestE1rm > 0 ? g1(lh.bestE1rm) + ' lb' : '–'}</b><span>best est. 1RM</span></div><div><b class="num">${sess.length}</b><span>session${sess.length === 1 ? '' : 's'}${gain != null ? ` · ${gain > 0 ? '+' : ''}${g1(gain)} lb since ${esc(C.mdDate(first.date))}` : ''}</span></div></div>
+    <div class="pc-h" style="margin-top:10px"><span class="small muted">Progression</span><div class="seg mini">${seg}</div></div>
+    ${CH.lineChart(pts, { color: 'var(--f)', trendColor: 'var(--f)', unit: metric === 'volume' ? ' lb' : ' lb', digits: 0, height: 170 })}
+    <div class="tiny muted">${metric === 'e1rm' ? 'Estimated 1RM (Epley): weight × (1 + reps ÷ 30)' : metric === 'volume' ? 'Volume = weight × reps × sets, per day' : 'Heaviest set per day'}</div>
+    <div class="subt" style="margin-top:8px">History · ${esc(C.mdDate(lastS.date))} most recent</div>
+    <div class="list liftsheet">${[...lh.sets].reverse().slice(0, 40).map(s => `<div class="item" style="cursor:default"><span class="small ldate">${esc(C.mdDate(s.date))}</span><span class="grow num">${liftSetText(s)}</span><span class="small muted num" style="width:64px;text-align:right">${s.e1rm > 0 ? '1RM ' + g1(s.e1rm) : ''}</span>${s.prWeight || s.prE1rm ? '<span class="pr">PR</span>' : ''}<button class="icon-btn" data-act="delLift" data-id="${esc(s.id)}" aria-label="Delete set">✕</button></div>`).join('')}</div>
+    ${lh.sets.some(s => s.note || s.load) ? '' : ''}
+    <div class="actions"><button class="btn" data-act="close">Close</button><button class="btn primary" data-act="addLiftFor" data-name="${esc(name)}">+ Log a set</button></div>`);
+}
+
 
 // ---------- more ----------
 function renderMore() {
@@ -1051,6 +1152,20 @@ const MEAL_ICON = {
   dinner: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v7a2 2 0 0 0 4 0V3M9 10v11"/><path d="M16 3c-1.5 2-2 4-2 6s.7 3 2 3 2-1 2-3-.5-4-2-6zM16 12v9"/></svg>',
   snacks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8c-4-3-8 0-8 5 0 4 3 8 5.5 8 1 0 1.7-.6 2.5-.6s1.5.6 2.5.6C17 21 20 17 20 13c0-5-4-8-8-5z"/><path d="M12 8c0-2 1-4 3-5"/></svg>',
 };
+function openWorkoutForm(w) {
+  ui.editWk = w ? w.id : null;
+  const z = (i) => (w && w.zones && w.zones[i - 1] ? w.zones[i - 1] : '');
+  const v = (x) => (x ? esc(String(x)) : '');
+  openSheet(`<div class="sheet-h"><h2>${w ? 'Edit workout' : 'Add workout'}</h2><button class="icon-btn" data-act="close">✕</button></div>
+    <div class="grid2"><label class="fld"><span>Date</span><input type="date" id="wkDate" value="${w ? w.date : (ui.woDay || ui.date)}"></label><label class="fld"><span>EH session #</span><input id="wkSession" placeholder="e.g. 1" value="${v(w?.session)}"></label></div>
+    <label class="fld"><span>Title</span><input id="wkTitle" placeholder="e.g. EH Session #1 (Squat/Pull)" value="${v(w?.title)}"></label>
+    <label class="fld"><span>Details</span><textarea id="wkDetails" class="notes" placeholder="Workout text">${w ? esc(w.details || '') : ''}</textarea></label>
+    <div class="grid2"><label class="fld"><span>Minutes</span><input type="number" inputmode="decimal" id="wkMin" value="${v(w?.minutes)}"></label><label class="fld"><span>kcal burned</span><input type="number" inputmode="decimal" id="wkKcal" value="${v(w?.kcal)}"></label></div>
+    <div class="subt">Heart-rate zone minutes</div>
+    <div class="zinputs">${[1, 2, 3, 4, 5].map(i => `<label class="fld"><span>Z${i}</span><input type="number" inputmode="decimal" id="wkZ${i}" value="${v(z(i))}"></label>`).join('')}</div>
+    <div class="grid2"><label class="fld"><span>Resting HR</span><input type="number" inputmode="numeric" id="wkRhr" value="${v(w?.restingHr)}"></label><label class="fld"><span>VO₂max</span><input type="number" inputmode="decimal" id="wkVo2" value="${v(w?.vo2max)}"></label></div>
+    <div class="actions"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="saveWorkout">Save</button></div>`);
+}
 const act = {
   toggleAllMeals() { const anyOpen = C.MEALS.some(m => ui.openMeals?.[m]); ui.openMeals = Object.fromEntries(C.MEALS.map(m => [m, !anyOpen])); renderDiary(); },
   toggleMeal(b) { const m = b.dataset.meal; ui.openMeals = ui.openMeals || {}; ui.openMeals[m] = !ui.openMeals[m]; renderDiary(); },
@@ -1129,21 +1244,21 @@ const act = {
     const d = C.getDay(S, ui.date); d.shift = !d.shift; C.pruneDay(S, ui.date); save(); closeSheet(); render();
     toast(d.shift ? 'Marked On shift' : 'Shift tag removed');
   },
-  addWorkout() {
-    openSheet(`<div class="sheet-h"><h2>Add workout</h2><button class="icon-btn" data-act="close">✕</button></div>
-      <div class="grid2"><label class="fld"><span>Date</span><input type="date" id="wkDate" value="${ui.date}"></label><label class="fld"><span>EH session #</span><input id="wkSession" placeholder="e.g. 1"></label></div>
-      <label class="fld"><span>Title</span><input id="wkTitle" placeholder="e.g. EH Session #1 (Squat/Pull)"></label>
-      <label class="fld"><span>Details</span><textarea id="wkDetails" class="notes" placeholder="Workout text"></textarea></label>
-      <div class="grid2"><label class="fld"><span>Minutes</span><input type="number" inputmode="decimal" id="wkMin"></label><label class="fld"><span>kcal burned</span><input type="number" inputmode="decimal" id="wkKcal"></label></div>
-      <div class="subt">Heart-rate zone minutes</div>
-      <div class="zinputs">${[1, 2, 3, 4, 5].map(i => `<label class="fld"><span>Z${i}</span><input type="number" inputmode="decimal" id="wkZ${i}"></label>`).join('')}</div>
-      <div class="grid2"><label class="fld"><span>Resting HR</span><input type="number" inputmode="numeric" id="wkRhr"></label><label class="fld"><span>VO₂max</span><input type="number" inputmode="decimal" id="wkVo2"></label></div>
-      <div class="actions"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="saveWorkout">Save</button></div>`);
-  },
+  addWorkout() { openWorkoutForm(null); },
+  editWorkout(b) { const w = S.workouts.find(x => x.id === b.dataset.id); if (w) openWorkoutForm(w); },
   saveWorkout() {
     const date = $('#wkDate').value; if (!C.isDateKey(date)) return toast('Pick a date');
-    const w = F.normalizeWorkout({ title: $('#wkTitle').value || ($('#wkSession').value ? `EH Session #${$('#wkSession').value}` : 'Workout'), details: $('#wkDetails').value, minutes: $('#wkMin').value, kcal: $('#wkKcal').value,
-      session: $('#wkSession').value, zones: [1, 2, 3, 4, 5].map(i => $(`#wkZ${i}`).value), restingHr: $('#wkRhr').value, vo2max: $('#wkVo2').value }, date);
+    const vals = { title: $('#wkTitle').value, details: $('#wkDetails').value, minutes: $('#wkMin').value, kcal: $('#wkKcal').value,
+      session: $('#wkSession').value, zones: [1, 2, 3, 4, 5].map(i => $(`#wkZ${i}`).value), restingHr: $('#wkRhr').value, vo2max: $('#wkVo2').value };
+    const cur = ui.editWk ? S.workouts.find(x => x.id === ui.editWk) : null;
+    if (cur) {
+      snapshot();
+      const nw = F.normalizeWorkout({ ...vals, title: vals.title || cur.title }, date);
+      Object.assign(cur, { title: nw.title, date, details: nw.details, minutes: nw.minutes, kcal: nw.kcal, session: nw.session, zones: nw.zones, restingHr: nw.restingHr, vo2max: nw.vo2max });
+      ui.editWk = null; save(); closeSheet(); render(); toast('Workout updated', { label: 'Undo', fn: undo });
+      return;
+    }
+    const w = F.normalizeWorkout({ ...vals, title: vals.title || (vals.session ? `EH Session #${vals.session}` : 'Workout') }, date);
     S.workouts.push(w); save(); closeSheet(); render(); toast('Workout saved');
   },
   toggleDone(b) { const w = S.workouts.find(x => x.id === b.dataset.id); if (!w) return; w.done = !w.done; save(); render(); },
@@ -1172,7 +1287,37 @@ const act = {
     S.lifts.push(F.normalizeLift({ name, weight: $('#lfW').value, reps: $('#lfR').value, sets: $('#lfS').value, load: $('#lfLoad').value }, date));
     ui.liftSel = name; save(); closeSheet(); render(); toast('Lift saved');
   },
-  delLift(b) { snapshot(); S.lifts = S.lifts.filter(x => x.id !== b.dataset.id); if (b.dataset.id.startsWith('lift-seed')) S.deletedSeeds.push(b.dataset.id); save(); render(); toast('Lift deleted', { label: 'Undo', fn: undo }); },
+  delLift(b) {
+    const gone = (S.lifts || []).find(x => x.id === b.dataset.id);
+    snapshot(); S.lifts = S.lifts.filter(x => x.id !== b.dataset.id); if (b.dataset.id.startsWith('lift-seed')) S.deletedSeeds.push(b.dataset.id); save(); render();
+    if (gone && sheet.open && sheetBody.querySelector('.liftsheet')) { if ((S.lifts || []).some(l => F.canonLiftName(l.name).toLowerCase() === F.canonLiftName(gone.name).toLowerCase())) openLiftSheet(gone.name); else closeSheet(); }
+    toast('Lift deleted', { label: 'Undo', fn: undo });
+  },
+  openLift(b) { openLiftSheet(b.dataset.name); },
+  liftMetric(b) { ui.liftMetric = b.dataset.k; openLiftSheet(b.dataset.name); },
+  addLiftFor(b) { const n = b.dataset.name; closeSheet(); ui.liftSel = n; act.addLift(); },
+  liftAll() { ui.liftAll = !ui.liftAll; const l = $('#liftList'); if (l) l.innerHTML = liftListHtml(); },
+  toggleWo(b) {
+    const key = b.dataset.key;
+    const wasOpen = ui.woOpen === key;
+    view.querySelectorAll('.worow.open').forEach(el => { el.classList.remove('open'); el.querySelector('.wodet').innerHTML = ''; const c = el.querySelector('.item > .chev'); if (c) c.textContent = '⌄'; });
+    if (wasOpen) { ui.woOpen = null; return; }
+    const it = F.trainingItems(S).find(i => i.key === key);
+    const row = [...view.querySelectorAll('.worow')].find(el => el.dataset.key === key);
+    if (!it || !row) return;
+    ui.woOpen = key;
+    row.classList.add('open'); row.querySelector('.wodet').innerHTML = woDetailHtml(it);
+    const c = row.querySelector('.item > .chev'); if (c) c.textContent = '⌃';
+    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  },
+  woDay(b) { ui.woScope = 'week'; ui.woDay = ui.woDay === b.dataset.date ? null : b.dataset.date; ui.woOpen = null; ui.woLimit = 25; renderWorkouts(); },
+  woPrev() { woShift(-1); },
+  woNext() { woShift(1); },
+  woThis() { woSetWeek(C.sundayOf(C.dateKey())); },
+  woScope(b) { ui.woScope = b.dataset.k; ui.woOpen = null; ui.woLimit = 25; renderWorkouts(); },
+  woFilter(b) { ui.woFilter = b.dataset.k; ui.woOpen = null; ui.woLimit = 25; renderWorkouts(); },
+  woMore() { ui.woLimit = (ui.woLimit || 25) + 25; renderWorkouts(); },
+  woJump(b) { ui.woScope = 'week'; woSetWeek(b.dataset.date); window.scrollTo({ top: 0 }); },
   addRun() {
     openSheet(`<div class="sheet-h"><h2>Add run</h2><button class="icon-btn" data-act="close">✕</button></div>
       <div class="grid2"><label class="fld"><span>Date</span><input type="date" id="rnDate" value="${ui.date}"></label><label class="fld"><span>Title</span><input id="rnTitle" placeholder="e.g. Easy Zone 2"></label></div>
@@ -1658,6 +1803,7 @@ onSwipe(sheetBody, (dir) => { if (sheet.open && $('#wkBody')) shiftWeek(dir === 
 dayPop.addEventListener('click', e => { if (e.target === dayPop) dayPop.close(); });
 dayPop.addEventListener('click', onAct);
 onSwipe(view, (dir, target) => {
+  if (ui.tab === 'workouts') { if (!sheet.open && !dayPop.open && target?.closest?.('.woswipe')) woShift(dir === 1 ? 1 : -1); return; } // same direction as Today: swipe left = later week
   if (ui.tab !== 'diary' || sheet.open) return;
   const card = target?.closest?.('.mealcard');
   if (card && card.dataset.meal && !(S.days[ui.date]?.shift)) {

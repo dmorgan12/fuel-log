@@ -6,6 +6,14 @@ import {
   dayStatus, lineTotals, DEFAULT_GOALS, MEALS, mdDate,
 } from './core.js';
 
+// ---------- lift name aliases ----------
+/** Names that always mean the same lift. Keys are lower-case; the value is the canonical display name. */
+export const LIFT_ALIASES = { 'barbell deadlift': 'Barbell conventional deadlift' };
+export function canonLiftName(name) {
+  const n = String(name ?? '').trim();
+  return LIFT_ALIASES[n.toLowerCase()] || n;
+}
+
 // ---------- collections ----------
 export function ensureCollections(state) {
   state.savedMeals ||= [];
@@ -14,6 +22,7 @@ export function ensureCollections(state) {
   state.lifts ||= [];
   state.runs ||= [];
   state.deletedSeeds ||= [];
+  for (const l of state.lifts) { const c = canonLiftName(l.name); if (c !== l.name) l.name = c; }
   for (const d of Object.values(state.days || {})) if (d && d.shift == null) d.shift = false;
   return state;
 }
@@ -114,7 +123,7 @@ export function normalizeWorkout(w, date) {
 export function normalizeLift(l, date) {
   return {
     id: uid('l'), date: isDateKey(l.date) ? l.date : date,
-    name: str(l.name ?? l.lift ?? l.exercise, 80) || 'Lift',
+    name: canonLiftName(str(l.name ?? l.lift ?? l.exercise, 80)) || 'Lift',
     weight: num(l.weight ?? l.lb ?? l.lbs), reps: num(l.reps), repsText: typeof l.reps === 'string' && !/^\d+(\.\d+)?$/.test(l.reps.trim()) ? str(l.reps, 20) : '',
     sets: Math.max(1, num(l.sets, 1)), setsKnown: l.sets != null,
     perSide: !!l.perSide, load: str(l.load, 60), note: str(l.note, 200),
@@ -134,6 +143,90 @@ export function epley(weight, reps) {
   if (w <= 0 || r <= 0) return 0;
   return r === 1 ? w : w * (1 + r / 30);
 }
+
+// ---------- training items, filters, weekly summary (Workouts tab) ----------
+/** Everyday Heroes session number 1-7 for a workout (from `session` or an "EH #n" title), else 0. */
+export function ehSessionOf(w) {
+  const m = String(w?.session ?? '').match(/\d+/);
+  if (m && +m[0] >= 1 && +m[0] <= 7) return +m[0];
+  const t = String(w?.title ?? '').match(/\bEH\s*(?:session\s*)?#?\s*([1-7])\b/i);
+  return t ? +t[1] : 0;
+}
+export function isRunWorkout(w) {
+  return num(w?.miles) > 0 || num(w?.runMinutes) > 0 || w?.kind === 'run' || /\brun(ning)?\b/i.test(String(w?.title || ''));
+}
+/** One flat, date-sorted list of everything trained: workouts, runs, diary exercise, and lift-only days. */
+export function trainingItems(state) {
+  const items = [];
+  const liftsBy = new Map();
+  for (const l of state.lifts || []) { if (!liftsBy.has(l.date)) liftsBy.set(l.date, []); liftsBy.get(l.date).push(l); }
+  const dated = new Set();
+  for (const w of state.workouts || []) {
+    const eh = ehSessionOf(w);
+    const types = [];
+    if (eh) types.push('eh' + eh);
+    if (isRunWorkout(w)) types.push('run');
+    if (liftsBy.has(w.date) || (w.movements || []).some(m => num(m.weight) > 0)) types.push('lift');
+    items.push({ key: 'w:' + w.id, kind: 'workout', id: w.id, date: w.date, title: w.title, minutes: num(w.minutes), kcal: num(w.kcal), miles: num(w.miles), runMinutes: num(w.runMinutes), zones: w.zones || [], eh, types, w });
+    dated.add(w.date);
+  }
+  for (const r of state.runs || []) {
+    items.push({ key: 'r:' + r.id, kind: 'run', id: r.id, date: r.date, title: r.title || 'Run', minutes: num(r.minutes), kcal: num(r.kcal), miles: num(r.miles), runMinutes: num(r.minutes), zones: r.zones || [], eh: 0, types: ['run'], w: r });
+    dated.add(r.date);
+  }
+  for (const [date, day] of Object.entries(state.days || {})) {
+    for (const x of day.exercise || []) items.push({ key: 'x:' + x.id, kind: 'diary', id: x.id, date, title: x.type || 'Exercise', minutes: num(x.minutes), kcal: num(x.kcal), miles: 0, runMinutes: 0, zones: [], eh: 0, types: ['other'], w: x });
+  }
+  for (const [date, ls] of liftsBy) {
+    if (dated.has(date)) continue;
+    items.push({ key: 'l:' + date, kind: 'liftday', id: date, date, title: `Lifts · ${ls.length} set${ls.length === 1 ? '' : 's'}`, minutes: 0, kcal: 0, miles: 0, runMinutes: 0, zones: [], eh: 0, types: ['lift'], w: null });
+  }
+  return items.sort((a, b) => (a.date === b.date ? (a.key < b.key ? -1 : 1) : a.date < b.date ? 1 : -1));
+}
+/** filter: 'all' | 'eh1'..'eh7' | 'run' | 'lift' */
+export function filterItems(items, filter) {
+  if (!filter || filter === 'all') return items;
+  return items.filter(i => i.types.includes(filter));
+}
+/** Sunday–Saturday training summary for the Workouts tab. */
+export function weekTraining(state, items, sunday) {
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(sunday, i));
+  const inW = items.filter(i => i.date >= sunday && i.date <= dates[6]);
+  const days = dates.map(date => { const xs = inW.filter(i => i.date === date); return { date, count: xs.length, minutes: xs.reduce((a, i) => a + i.minutes, 0), kcal: xs.reduce((a, i) => a + i.kcal, 0) }; });
+  const zones = [0, 0, 0, 0, 0];
+  for (const i of inW) (i.zones || []).forEach((v, j) => { zones[j] += num(v); });
+  const runs = inW.filter(i => i.miles > 0);
+  const miles = runs.reduce((a, i) => a + i.miles, 0);
+  const runMin = runs.reduce((a, i) => a + (i.runMinutes || i.minutes), 0);
+  const liftSets = (state.lifts || []).filter(l => l.date >= sunday && l.date <= dates[6]).reduce((a, l) => a + (l.setsKnown === false ? 1 : Math.max(1, num(l.sets, 1))), 0);
+  return {
+    sunday, saturday: dates[6], days,
+    workouts: inW.filter(i => i.kind !== 'liftday').length,
+    activeDays: days.filter(d => d.count > 0).length,
+    minutes: inW.reduce((a, i) => a + i.minutes, 0), kcal: inW.reduce((a, i) => a + i.kcal, 0),
+    miles, pace: paceText(miles, runMin), zones, liftSets,
+    sessions: [...new Set(inW.map(i => i.eh).filter(Boolean))].sort((a, b) => a - b),
+    runCount: runs.length,
+  };
+}
+/** Per-date lift sessions for the progression chart: best weight, best est. 1RM, volume. */
+export function liftSessions(lifts) {
+  const by = new Map();
+  for (const l of lifts) {
+    if (!by.has(l.date)) by.set(l.date, { date: l.date, weight: 0, e1rm: 0, volume: 0 });
+    const r = by.get(l.date);
+    const sets = l.setsKnown === false ? 1 : Math.max(1, num(l.sets, 1));
+    r.weight = Math.max(r.weight, num(l.weight)); r.e1rm = Math.max(r.e1rm, epley(l.weight, l.reps));
+    r.volume += num(l.weight) * num(l.reps) * sets;
+  }
+  return [...by.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+/** Pull run split chips ("14:22/13:29/13:27") out of a workout's free-text details. */
+export function parseSplits(details) {
+  const m = String(details || '').match(/splits?[^\d]{0,12}((?:\d{1,2}:\d{2}\s*\/\s*)+\d{1,2}:\d{2})/i);
+  return m ? m[1].split('/').map(x => x.trim()) : [];
+}
+
 /** Pace in min/mile as "m:ss"; '' if unknown. */
 export function paceText(miles, minutes) {
   if (!(num(miles) > 0) || !(num(minutes) > 0)) return '';
@@ -175,8 +268,8 @@ export function zonesForDay(state, date) {
 export function liftHistory(lifts) {
   const by = new Map();
   for (const l of [...(lifts || [])].sort((a, b) => (a.date < b.date ? -1 : 1))) {
-    const key = l.name.trim().toLowerCase();
-    if (!by.has(key)) by.set(key, { name: l.name, sets: [] });
+    const key = canonLiftName(l.name).toLowerCase();
+    if (!by.has(key)) by.set(key, { name: canonLiftName(l.name), sets: [] });
     by.get(key).sets.push({ ...l, e1rm: epley(l.weight, l.reps) });
   }
   return [...by.values()].map(g => {
@@ -374,6 +467,106 @@ export function extractTraining(input, resolveDate, today = dateKey()) {
 }
 export function hasTraining(t) { return !!(t && (t.workouts.length || t.lifts.length || t.runs.length || t.weights.length || t.shift)); }
 
+
+// ---------- inbox corrections: delete / update payload fields ----------
+const OP_TYPES = { workout: 'workouts', run: 'runs', lift: 'lifts', exercise: 'exercise', food: 'entries', entry: 'entries', item: 'entries', weight: 'weights' };
+const arrOf = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
+/** Read `delete` / `update` (aliases: remove) from an inbox payload. Selectors are flat objects: {type, id?, date?, title|name?, miles?, minutes?, kcal?, weight?, reps?, sets?, meal?}. */
+export function extractOps(input, resolveDate, today = dateKey()) {
+  const out = { deletes: [], updates: [] };
+  const list = Array.isArray(input) ? input : Array.isArray(input?.days) ? [...input.days, input] : [input];
+  for (const g of list) {
+    if (!g || typeof g !== 'object') continue;
+    const dflt = g.date != null ? resolveDate(g.date, today) : null;
+    const norm = (sel) => {
+      if (!sel || typeof sel !== 'object') return null;
+      const type = OP_TYPES[String(sel.type || '').toLowerCase()] ? String(sel.type).toLowerCase() : null;
+      if (!type) return null;
+      const s = { ...sel, type: type === 'entry' || type === 'item' ? 'food' : type };
+      if (s.date != null) s.date = resolveDate(s.date, today); else if (dflt) s.date = dflt;
+      if (!s.id && !s.date) return null; // refuse unscoped selectors
+      return s;
+    };
+    for (const d of arrOf(g.delete ?? g.remove)) { const s = norm(d); if (s) out.deletes.push(s); else out.invalid = (out.invalid || 0) + 1; }
+    for (const u of arrOf(g.update)) {
+      const s = norm(u && typeof u === 'object' ? { type: u.type, ...(u.match || {}) } : null); const set = u?.set;
+      if (s && set && typeof set === 'object') out.updates.push({ match: s, set }); else out.invalid = (out.invalid || 0) + 1;
+    }
+  }
+  return out;
+}
+export function hasOps(o) { return !!(o && (o.deletes.length || o.updates.length)); }
+
+function opRecords(state, sel) {
+  const t = sel.type;
+  if (t === 'workout') return { arr: state.workouts, kind: 'list' };
+  if (t === 'run') return { arr: state.runs, kind: 'list' };
+  if (t === 'lift') return { arr: state.lifts, kind: 'list' };
+  if (t === 'weight') return { arr: state.weights, kind: 'list' };
+  const day = sel.date ? state.days?.[sel.date] : null;
+  if (t === 'exercise') return { arr: day ? day.exercise : [], kind: 'day', day, key: 'exercise' };
+  return { arr: day ? day.entries : [], kind: 'day', day, key: 'entries' };
+}
+const near = (a, b) => Math.abs(num(a) - num(b)) < 0.05;
+function opMatches(rec, sel) {
+  if (sel.id) return rec.id === sel.id;
+  if (sel.date && rec.date && rec.date !== sel.date) return false;
+  const name = String(rec.title ?? rec.name ?? rec.type ?? '').toLowerCase();
+  const want = sel.title ?? sel.name;
+  if (want != null && want !== '') {
+    const w = sel.type === 'lift' ? canonLiftName(want).toLowerCase() : String(want).toLowerCase();
+    const n = sel.type === 'lift' ? canonLiftName(rec.name).toLowerCase() : name;
+    if (!(n === w || n.includes(w))) return false;
+  }
+  if (sel.meal != null && rec.meal !== sel.meal) return false;
+  for (const k of ['miles', 'minutes', 'kcal', 'reps', 'sets', 'runMinutes', 'protein', 'carbs', 'fat']) if (sel[k] != null && !near(rec[k], sel[k])) return false;
+  if (sel.weight != null && !near(sel.type === 'weight' ? rec.lb : rec.weight, sel.weight)) return false;
+  if (sel.lb != null && !near(rec.lb, sel.lb)) return false;
+  return true;
+}
+function opFind(state, sel) {
+  const { arr, kind, day, key } = opRecords(state, sel);
+  return { hits: arr.filter(r => opMatches(r, sel)), arr, kind, day, key };
+}
+const MAX_OP_HITS = 25;
+/** Apply deletes then updates. Returns { deleted, updated, skipped } (skipped = selectors that matched nothing or too many). */
+export function applyOps(state, ops) {
+  ensureCollections(state);
+  const res = { deleted: 0, updated: 0, skipped: 0 };
+  for (const sel of ops.deletes || []) {
+    const { hits, kind, day, key } = opFind(state, sel);
+    if (!hits.length || hits.length > MAX_OP_HITS) { res.skipped++; continue; }
+    const gone = new Set(hits);
+    if (kind === 'list') {
+      const name = { workout: 'workouts', run: 'runs', lift: 'lifts', weight: 'weights' }[sel.type];
+      state[name] = state[name].filter(r => !gone.has(r));
+    } else if (day) { day[key] = day[key].filter(r => !gone.has(r)); }
+    res.deleted += hits.length;
+  }
+  for (const { match, set } of ops.updates || []) {
+    const { hits } = opFind(state, match);
+    if (!hits.length || hits.length > MAX_OP_HITS) { res.skipped++; continue; }
+    for (const rec of hits) { applySet(rec, match.type, set); res.updated++; }
+  }
+  return res;
+}
+function applySet(rec, type, set) {
+  const nums = { workout: ['minutes', 'kcal', 'miles', 'runMinutes', 'restingHr', 'vo2max'], run: ['miles', 'minutes', 'kcal'], lift: ['weight', 'reps', 'sets'], exercise: ['minutes', 'kcal'], food: ['kcal', 'protein', 'carbs', 'fat', 'servings'], weight: ['lb'] }[type] || [];
+  const strs = { workout: ['title', 'details', 'session', 'kind', 'kcalEstimate'], run: ['title'], lift: ['name', 'load', 'note'], exercise: ['type'], food: ['name', 'brand', 'serving'], weight: [] }[type] || [];
+  for (const k of nums) if (set[k] != null) rec[k] = k === 'lb' ? round1(set[k]) : num(set[k]);
+  for (const k of strs) if (set[k] != null) rec[k] = k === 'name' && type === 'lift' ? canonLiftName(str(set[k], 80)) : str(set[k], k === 'details' ? 4000 : 140);
+  if (type === 'exercise' && set.name != null && set.type == null) rec.type = str(set.name, 80);
+  if (type === 'food' && set.meal != null && MEALS.includes(String(set.meal))) rec.meal = String(set.meal);
+  if (type === 'workout') {
+    for (const k of ['done', 'uncertain']) if (set[k] != null) rec[k] = !!set[k];
+    if (set.zones != null) rec.zones = normZones(set.zones);
+    if (set.movements != null) rec.movements = normalizeWorkout({ movements: set.movements }, rec.date).movements;
+  }
+  if (type === 'run' && set.zones != null) rec.zones = normZones(set.zones);
+  if (type === 'lift') { if (set.sets != null) rec.setsKnown = true; if (set.perSide != null) rec.perSide = !!set.perSide; }
+  if (set.date != null && isDateKey(set.date) && type !== 'exercise' && type !== 'food' && type !== 'weight') rec.date = set.date;
+}
+
 /** Merge training objects into state. Workouts on the same date with the same title are replaced (update). */
 export function applyTraining(state, t, setWeight) {
   ensureCollections(state);
@@ -412,6 +605,12 @@ export function applyHistory(state, h, setWeight) {
   const mealKey = (m) => (MEALS.includes(String(m || '').toLowerCase()) ? String(m).toLowerCase() : 'snacks');
   for (const date of rep.foodDates || []) if (state.days[date] && (rep.replaceAll || true)) { state.days[date].entries = []; res.replacedDays++; }
   for (const date of rep.exerciseDates || []) if (state.days[date]) state.days[date].exercise = [];
+  // Additive correction hooks (README "Corrections"): clear these dates' records before the import re-adds them.
+  const drop = (arr, dates) => (dates && dates.length ? arr.filter(x => !dates.includes(x.date)) : arr);
+  state.workouts = drop(state.workouts, rep.workoutDates);
+  state.runs = drop(state.runs, rep.runDates);
+  state.lifts = drop(state.lifts, rep.liftDates);
+  if (rep.weightDates?.length) state.weights = state.weights.filter(w => !rep.weightDates.includes(w.date));
   for (const [date, d] of Object.entries(h.days || {})) {
     if (!isDateKey(date)) continue;
     if (!state.days[date]) state.days[date] = { entries: [], water: 0, note: '', exercise: [] };
@@ -426,7 +625,12 @@ export function applyHistory(state, h, setWeight) {
   for (const w of h.weights || []) if (isDateKey(w.date) && num(w.lb) > 0) { setWeight(state, w.date, w.lb); res.weights++; }
   const wkey = (w) => `${w.date}|${String(w.title).toLowerCase()}`;
   const have = new Set(state.workouts.map(wkey));
-  for (const w of h.workouts || []) { const nw = { ...normalizeWorkout(w, w.date), importId: h.id }; if (have.has(wkey(nw))) continue; state.workouts.push(nw); have.add(wkey(nw)); res.workouts++; }
+  for (const w of h.workouts || []) {
+    const nw = { ...normalizeWorkout(w, w.date), importId: h.id };
+    const i = state.workouts.findIndex(x => wkey(x) === wkey(nw));
+    if (i >= 0) { state.workouts[i] = { ...nw, id: state.workouts[i].id, done: nw.done || state.workouts[i].done }; res.workouts++; continue; }
+    state.workouts.push(nw); have.add(wkey(nw)); res.workouts++;
+  }
   const lkey = (l) => `${l.date}|${String(l.name).toLowerCase()}|${num(l.weight)}|${l.repsText || num(l.reps)}`;
   // Drop preloaded seed lifts that the import also contains (same date, lift and weight).
   const impKeys = new Set((h.lifts || []).map(l => `${l.date}|${String(l.name).toLowerCase()}|${num(l.weight)}`));

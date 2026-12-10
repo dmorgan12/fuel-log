@@ -98,3 +98,75 @@ test('history import: replaces flagged dates, applies once, drops duplicate seed
   assert.equal(s.lifts[0].sets, 4);
   assert.equal(F.applyHistory(s, h, C.setWeight).skipped, true);
 });
+
+test('training items, filters and Sunday week summary', () => {
+  const st = F.ensureCollections({ days: { '2026-12-07': { entries: [], exercise: [{ id: 'x1', type: 'Walk', minutes: 20, kcal: 90 }] } }, workouts: [], runs: [], lifts: [] });
+  st.workouts.push(F.normalizeWorkout({ title: 'Station EH #1 Squat/Pull', session: '1', minutes: 24, kcal: 461, zones: [0, 0, 6, 14, 0] }, '2026-12-07'));
+  st.workouts.push(F.normalizeWorkout({ title: 'Outdoor tempo run (EH #4)', minutes: 25, kcal: 300, miles: 2.8, runMinutes: 25 }, '2026-12-02'));
+  st.lifts.push(F.normalizeLift({ name: 'Back squat', weight: 185, reps: 5, sets: 3 }, '2026-12-03'));
+  const items = F.trainingItems(st);
+  assert.equal(items.length, 4); // 2 workouts + diary walk + lift-only day
+  assert.deepEqual(items[0].date, '2026-12-07');
+  assert.equal(F.ehSessionOf({ title: 'Outdoor tempo run (EH #4)' }), 4);
+  assert.equal(F.filterItems(items, 'eh1').length, 1);
+  assert.equal(F.filterItems(items, 'eh4').length, 1);
+  assert.equal(F.filterItems(items, 'run').length, 1);
+  assert.equal(F.filterItems(items, 'lift').length, 1);
+  const wk = F.weekTraining(st, items, '2026-12-06');
+  assert.equal(wk.saturday, '2026-12-12');
+  assert.equal(wk.workouts, 2); assert.equal(wk.minutes, 24 + 20); assert.equal(wk.kcal, 461 + 90);
+  assert.equal(wk.liftSets, 0);
+  const wk0 = F.weekTraining(st, items, '2026-11-29');
+  assert.equal(wk0.workouts, 1); assert.equal(wk0.miles, 2.8); assert.equal(wk0.liftSets, 3); assert.deepEqual(wk0.sessions, [4]);
+  assert.deepEqual(wk.sessions, [1]);
+});
+test('lift sessions, run splits', () => {
+  const ls = [F.normalizeLift({ name: 'Squat', weight: 135, reps: 8, sets: 4 }, '2026-12-01'), F.normalizeLift({ name: 'Squat', weight: 145, reps: 5, sets: 1 }, '2026-12-01'), F.normalizeLift({ name: 'Squat', weight: 150, reps: 5 }, '2026-12-05')];
+  const s = F.liftSessions(ls);
+  assert.equal(s.length, 2); assert.equal(s[0].weight, 145); assert.equal(s[0].volume, 135 * 8 * 4 + 145 * 5);
+  assert.deepEqual(F.parseSplits('673 ft climbing; negative splits 14:22/13:29/13:27/11:57; HR by mile 152/164'), ['14:22', '13:29', '13:27', '11:57']);
+  assert.deepEqual(F.parseSplits('no splits here'), []);
+});
+test('history replace keys remove then re-add workouts, lifts and weights', () => {
+  const st = F.ensureCollections({ days: {}, weights: [{ date: '2026-12-08', lb: 999 }], appliedLinks: [] });
+  st.workouts.push(F.normalizeWorkout({ title: 'Wrong', kcal: 1 }, '2026-12-07'));
+  st.lifts.push(F.normalizeLift({ name: 'Squat', weight: 1, reps: 1 }, '2026-12-07'));
+  const setW = (s, d, lb) => { s.weights = [...s.weights.filter(w => w.date !== d), { date: d, lb }]; };
+  const r = F.applyHistory(st, { kind: 'fuel-history', id: 'fix-1', replace: { workoutDates: ['2026-12-07'], liftDates: ['2026-12-07'], weightDates: ['2026-12-08'] },
+    workouts: [{ date: '2026-12-07', title: 'Right', kcal: 400 }], lifts: [{ date: '2026-12-07', name: 'Squat', weight: 135, reps: 8 }] }, setW);
+  assert.ok(r.applied);
+  assert.deepEqual(st.workouts.map(w => w.title), ['Right']);
+  assert.deepEqual(st.lifts.map(l => l.weight), [135]);
+  assert.equal(st.weights.length, 0);
+  // same date+title without replace updates in place, keeping id and done
+  const id = st.workouts[0].id; st.workouts[0].done = true;
+  F.applyHistory(st, { kind: 'fuel-history', id: 'fix-2', workouts: [{ date: '2026-12-07', title: 'Right', kcal: 450 }] }, setW);
+  assert.equal(st.workouts.length, 1); assert.equal(st.workouts[0].kcal, 450); assert.equal(st.workouts[0].id, id); assert.equal(st.workouts[0].done, true);
+});
+
+test('inbox delete/update ops: selectors, merge-only update, safety, replace order', () => {
+  const st = C.emptyState(); F.ensureCollections(st);
+  const base = { date: '2026-12-09' };
+  C.applyPayload(st, C.normalizePayload({ ...base, id: 'a', workout: { title: 'Norwegian 4x4', minutes: 0, details: 'keep me' }, run: { miles: 2.68, minutes: 30 } }));
+  C.applyPayload(st, C.normalizePayload({ ...base, id: 'a2', run: { miles: 5, minutes: 50 }, lift: { name: 'Barbell deadlift', weight: 225, reps: 5, sets: 5 } }));
+  assert.equal(st.runs.length, 2);
+  assert.equal(st.lifts[0].name, 'Barbell conventional deadlift'); // alias
+  // ops-only payload is valid; update merges only `set`; delete is selector-scoped
+  const p = C.normalizePayload({ ...base, id: 'fix', delete: { type: 'run', miles: 2.68, minutes: 30 }, update: { type: 'workout', match: { title: 'norwegian' }, set: { miles: 2.68, runMinutes: 30 } } });
+  assert.equal(p.ops.deletes.length, 1);
+  assert.ok(C.applyPayload(st, p) >= 2);
+  assert.deepEqual(st.runs.map(r => r.miles), [5]);
+  const w = st.workouts[0];
+  assert.equal(w.miles, 2.68); assert.equal(w.runMinutes, 30); assert.equal(w.details, 'keep me'); assert.equal(w.title, 'Norwegian 4x4');
+  // no match / unscoped / too broad are skipped, never destructive
+  assert.deepEqual(F.applyOps(st, F.extractOps({ date: '2026-12-09', delete: { type: 'run', miles: 99 } }, C.resolveDate)), { deleted: 0, updated: 0, skipped: 1 });
+  const bad = F.extractOps({ delete: { type: 'run' }, update: { type: 'run', set: {} } }, C.resolveDate);
+  assert.equal(bad.deletes.length, 0); assert.equal(bad.invalid, 2);
+  assert.equal(st.runs.length, 1);
+  // delete + add in one payload = replace (delete runs first)
+  C.applyPayload(st, C.normalizePayload({ ...base, id: 'rep', delete: { type: 'run', minutes: 50 }, run: { miles: 5, minutes: 45 } }));
+  assert.deepEqual(st.runs.map(r => r.minutes), [45]);
+  // lift name selector honours the alias
+  F.applyOps(st, F.extractOps({ date: '2026-12-09', delete: { type: 'lift', name: 'barbell deadlift' } }, C.resolveDate));
+  assert.equal(st.lifts.length, 0);
+});

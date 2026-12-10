@@ -14,6 +14,10 @@
 //   --run      '{"miles":3.1,"minutes":29,"kcal":330,"zones":[2,18,9,0,0]}'
 //   --lift     '{"name":"Barbell front squat","weight":135,"reps":8,"sets":3}'
 //   --weight   201.4
+// Corrections (applied before anything else in the same payload, so delete + add = replace):
+//   --delete '{"type":"run","date":"2026-12-09","miles":2.68,"minutes":30}'     (or an array; or {"type":"run","id":"<record id>"})
+//   --update '{"type":"workout","match":{"date":"2026-12-09","title":"Norwegian"},"set":{"miles":2.68,"runMinutes":30}}'
+//   types: workout | run | lift | exercise | food | weight. A selector needs an id or a date; matches title/name by contains.
 //   --shift    on|off
 // Options: --id <unique id> (default: random), --gist <id> (default: from $FUEL_INBOX_FILE or /home/box/agent-data/fuel-log-sync.txt)
 import { execFileSync } from 'node:child_process';
@@ -63,9 +67,9 @@ try {
   if (opt('json')) payload = JSON.parse(opt('json'));
   else if (opt('items')) payload = { items: JSON.parse(opt('items')) };
   else if (!process.stdin.isTTY) { const t = readStdin().trim(); if (t) payload = C.parsePayloadText(t); }
-  const extra = ['exercise', 'workout', 'run', 'lift'].filter(k => opt(k) != null);
+  const extra = ['exercise', 'workout', 'run', 'lift', 'delete', 'update'].filter(k => opt(k) != null);
   if (!payload && (extra.length || opt('weight') != null || opt('shift') != null)) payload = {};
-  if (!payload) throw new Error('Nothing to add. Give --items, --json, --exercise/--workout/--run/--lift/--weight, or pipe JSON.');
+  if (!payload) throw new Error('Nothing to add. Give --items, --json, --exercise/--workout/--run/--lift/--weight/--delete/--update, or pipe JSON.');
   const asObj = (k) => { const v = opt(k); try { return JSON.parse(v); } catch { throw new Error(`--${k} must be JSON, e.g. --${k} '{"...":...}'`); } };
   for (const k of extra) { const v = asObj(k); payload[k] = Array.isArray(payload[k]) ? payload[k].concat(Array.isArray(v) ? v : [v]) : payload[k] ? [payload[k], ...(Array.isArray(v) ? v : [v])] : v; }
   if (opt('weight') != null) payload.weight = Number(opt('weight'));
@@ -78,10 +82,13 @@ try {
   const next = SYNC.appendToInbox(current, payload);
   const summary = norm.groups.map(g => `${g.date} ${g.meal}: ${[...g.items.map(i => `${i.name} (${Math.round(C.lineTotals(i).kcal)} kcal)`), ...g.exercise.map(x => `exercise ${x.type} ${x.minutes ? x.minutes + ' min ' : ''}${x.kcal ? x.kcal + ' kcal' : ''}`.trim())].join(', ')}`).join(' | ')
     + (() => { const t = norm.training || {}; const bits = [...(t.workouts || []).map(w => `workout "${w.title}"`), ...(t.runs || []).map(r => `run ${r.miles} mi`), ...(t.lifts || []).map(l => `lift ${l.name} ${l.weight}x${l.reps}`), ...(t.weights || []).map(w => `weight ${w.lb} lb`), ...(t.shift ? [`shift ${t.shift.on ? 'on' : 'off'}`] : [])]; return bits.length ? ' | ' + bits.join(', ') : ''; })();
-  if (flag('dry-run')) { console.log(`DRY RUN would add ${payload.id}: ${summary}`); process.exit(0); }
+  const opsBits = [...(norm.ops?.deletes || []).map(d => `delete ${d.type}${d.id ? ' id ' + d.id : ' on ' + d.date}`), ...(norm.ops?.updates || []).map(u => `update ${u.match.type} ${u.match.id || u.match.date}`)];
+  if (norm.ops?.invalid) throw new Error(`${norm.ops.invalid} delete/update selector(s) are invalid (need type + id or date, and a set object for update).`);
+  const summary2 = [summary, ...opsBits].filter(Boolean).join('; ');
+  if (flag('dry-run')) { console.log(`DRY RUN would add ${payload.id}: ${summary2}`); process.exit(0); }
   gh(['api', '-X', 'PATCH', `gists/${id}`, '--input', '-'], JSON.stringify({ files: { [SYNC.INBOX_FILE]: { content: next } } }));
   const n = SYNC.parseInbox(next).length;
-  console.log(`Added ${payload.id} to inbox: ${summary}. Inbox now holds ${n} payload(s); entries older than ${SYNC.KEEP_DAYS} days are pruned.`);
+  console.log(`Added ${payload.id} to inbox: ${summary2}. Inbox now holds ${n} payload(s); entries older than ${SYNC.KEEP_DAYS} days are pruned.`);
 } catch (e) {
   console.error('fuel-add error:', e.message);
   process.exit(1);

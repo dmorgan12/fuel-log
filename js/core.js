@@ -1,4 +1,4 @@
-import { extractTraining, hasTraining, applyTraining, ensureCollections } from './features.js';
+import { extractTraining, hasTraining, applyTraining, ensureCollections, extractOps, applyOps } from './features.js';
 // Fuel Log core logic: pure functions only (no DOM), so they can be unit-tested in Node.
 
 export const MEALS = ['breakfast', 'lunch', 'dinner', 'snacks'];
@@ -315,7 +315,7 @@ export function hashString(s) {
  * Returns {groups:[{date, meal, items:[normalized entries]}], id, note?}
  */
 function hasTrainingFields(g) {
-  return !!(g && (g.workout || g.workouts || g.lift || g.lifts || g.run || g.runs || g.weight != null || g.shift != null));
+  return !!(g && (g.workout || g.workouts || g.lift || g.lifts || g.run || g.runs || g.weight != null || g.shift != null || g.delete || g.remove || g.update));
 }
 
 export function normalizePayload(input, { today = dateKey(), now = new Date() } = {}) {
@@ -358,7 +358,7 @@ export function normalizePayload(input, { today = dateKey(), now = new Date() } 
       water: g.water == null ? null : num(g.water), exercise });
   }
   const id = String(p?.id || hashString(JSON.stringify(input)));
-  return { groups, id, training: extractTraining(p, resolveDate, today) };
+  return { groups, id, training: extractTraining(p, resolveDate, today), ops: extractOps(p, resolveDate, today) };
 }
 
 /** Accept raw JSON, a base64url string, or a full link containing #add=... */
@@ -395,6 +395,8 @@ export function pruneDay(state, key) {
 /** Apply a normalized payload to state. Returns number of items added. */
 export function applyPayload(state, payload, { synced = false } = {}) {
   let n = 0;
+  // Corrections run first, so a payload that deletes and re-adds a record acts as a replace.
+  if (payload.ops && (payload.ops.deletes.length || payload.ops.updates.length)) { const r = applyOps(state, payload.ops); n += r.deleted + r.updated; }
   for (const g of payload.groups) {
     const day = getDay(state, g.date);
     for (const it of g.items) { day.entries.push({ id: uid('e'), ...it, ...(synced ? { synced: true, syncId: payload.id } : {}) }); n++; }

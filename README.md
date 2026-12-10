@@ -91,7 +91,7 @@ A floating, translucent pill with **Today**, **Progress**, **Workouts** and **Mo
 - **Copy yesterday's meal**: a meal's ••• menu → **Copy … from yesterday**, or swipe right on that meal card.
 - **Favorites**: Add food → **Favorites**, grouped (Home recipes, Chick-fil-A). Preloaded with Lizzie's Bread, the raisin cookie and the Chick-fil-A items. Star any saved food from its sheet.
 - **Progress**: a "This week" overview (Sunday–Saturday average kcal vs goal, average protein, days logged, streak, weight change), then charts each with **Week / Month / 3M / Year**: calories per day vs goal and floor with the average, macros in grams and % of calories vs goal %, calories by meal (donut), days hitting the floors with goal-hit %, protein per day, top foods by calories and by protein, and the weight trend (7-day average, 0.1 lb). A Sunday–Saturday weekly review lists the last 4 weeks. Charts are hand-rolled SVG (`js/charts.js`).
-- **Workouts**: calories burned (today, week, weekly bars), training load (minutes per week), weight (log + 7-day trend), lifts (history per lift, Epley estimated 1RM trend, PRs; preloaded with the Dec 7 front squat, crossbody cable lat pulldown, split squat and reverse lunge), miles run per week with pace, heart-rate zones 1–5 per week and per workout, resting HR and VO₂max, the workout log with a Done checkmark and Everyday Heroes session number, and a workouts-per-week streak. Data comes from manual entry or the assistant inbox. There is no Garmin API.
+- **Workouts**: calories burned (today, week, weekly bars), training load (minutes per week), weight (log + 7-day trend), lifts (history per lift, Epley estimated 1RM trend, PRs; preloaded with the Dec 7 front squat, crossbody cable lat pulldown, split squat and reverse lunge), miles run per week with pace, heart-rate zones 1–5 per week and per workout, resting HR and VO₂max, the workout log with a Done checkmark and Everyday Heroes session number, and a workouts-per-week streak. The tab is interactive: a Sunday–Saturday week strip (‹ ›, swipe, tap a day) with a weekly summary, filters (All, EH #1–7, Runs, Lifts; this week or all time), tap a workout to expand moves/sets/weights, run splits, zones, minutes and kcal (edit, mark done, delete), a searchable lift list where tapping a lift opens its progression chart (weight, est. 1RM, volume) and PRs, and tapping any weekly bar jumps to that week. Data comes from manual entry or the assistant inbox. There is no Garmin API.
 
 ## Barcode scanner
 
@@ -155,6 +155,48 @@ The same private gist can hold a second file, `fuel-history.json`. On sync (open
   "replace": { "foodDates": ["2026-12-08"], "exerciseDates": ["2026-12-08"] } }
 ```
 On `replace` dates the day's existing food (or exercise) is cleared before the import's entries are added, so earlier assistant entries for those dates don't double up. The gist inbox's 30-day pruning is by `createdAt` (when the payload was added), not by diary date, so old diary dates are not dropped. Because the repo is public, history files never go in the repo.
+
+### Corrections (additive `replace` keys)
+
+A later history file with a **new `id`** is applied again (once), so it doubles as a correction channel. Besides `foodDates` / `exerciseDates`, `replace` accepts, all optional:
+
+```json
+"replace": { "foodDates": [], "exerciseDates": [], "workoutDates": ["2026-12-07"], "runDates": [], "liftDates": ["2026-12-07"], "weightDates": ["2026-12-08"] }
+```
+
+On those dates the app first **removes** the existing records of that kind (workouts / standalone runs / lifts / weigh-ins), then adds what the file contains. A date listed with nothing re-added is a pure delete. Workouts that are re-sent without `workoutDates` update in place by date + title (keeping the Done tick). Notes:
+- Only one `fuel-history.json` exists in the gist, so a new file overwrites the old one. A device that has not yet applied the earlier id would miss it; until the first import is confirmed on the phone, make correction files complete supersets.
+- Replacing a date also removes anything Dylan typed on that date in the app, so list only dates you mean to overwrite.
+- Existing inbox fields are unchanged and fully backward compatible; `delete` / `update` (below) are new, optional keys. Without them, inbox payloads still only add (workouts with the same date + title update in place); lifts and runs always append.
+
+### Inbox corrections: `delete` and `update`
+
+Any inbox payload may carry `delete` and/or `update` (each an object or an array). They are applied **first**, before the payload's own food / exercise / workout / run / lift / weight additions, so *delete + add* in one payload is a replace. A payload with only `delete`/`update` is valid. Like every payload it applies **once per `id`**.
+
+Phone-side record ids are random, so records are picked with a flat **selector** instead of an id (an `id` is also accepted and wins when given). A selector needs a `type` and either an `id` or a `date` (the payload's own `date` is the default). Everything else is optional and only narrows the match:
+
+| selector field | meaning |
+|---|---|
+| `type` | `workout`, `run`, `lift`, `exercise` (a Today exercise row), `food` (a diary item), `weight` |
+| `date` | `YYYY-MM-DD` / `today` / `yesterday` (required unless `id` is given) |
+| `title` or `name` | case-insensitive "contains" on the workout title / lift name / exercise type / food name |
+| `miles`, `minutes`, `kcal`, `reps`, `sets`, `runMinutes`, `protein`, `carbs`, `fat`, `weight` (or `lb` for a weigh-in), `meal` | must equal (within 0.05) |
+
+```json
+{ "id": "fix-20261210-run-minutes", "date": "2026-12-09",
+  "delete": [ { "type": "run", "miles": 2.68, "minutes": 30 } ],
+  "update": [ { "type": "workout", "match": { "title": "Norwegian" }, "set": { "miles": 2.68, "runMinutes": 30 } } ] }
+```
+
+- `delete` removes every matching record. `update` changes only the fields listed in `set` (nothing else is touched; `set.date` moves a workout/run/lift to another day). Settable fields: workout `title details session kind kcalEstimate minutes kcal miles runMinutes restingHr vo2max zones movements done uncertain`; run `title miles minutes kcal zones`; lift `name weight reps sets load note perSide`; exercise `type minutes kcal`; food `name brand serving kcal protein carbs fat servings meal`; weight `lb`.
+- Safety: a selector that matches nothing, or more than 25 records, is skipped (nothing is changed for that selector); an unscoped selector (no `id` and no `date`) is rejected. Re-sending the same payload `id` does nothing.
+- Order inside the inbox is by `createdAt`, so a correction sent after the entry it fixes always lands after it, including on a fresh device replaying the whole inbox.
+- CLI: `node tools/fuel-add.mjs --id fix-… --date 2026-12-09 --delete '{"type":"run","miles":2.68,"minutes":30}' --update '{"type":"workout","match":{"title":"Norwegian"},"set":{"miles":2.68}}'` (use `--dry-run` first).
+- A phone still running a service-worker version older than v11 would mark the payload applied while ignoring `delete`/`update`. Send corrections only after the app version that understands them is live (it updates itself on the next open).
+
+### Lift name aliases
+
+Lift names are normalized on the way in and when the app loads (`LIFT_ALIASES` in `js/features.js`): `Barbell deadlift` → `Barbell conventional deadlift`, so both spellings share one progression chart. Add a line to that map to alias another name.
 
 ## Backup format
 

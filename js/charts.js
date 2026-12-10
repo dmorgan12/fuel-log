@@ -24,7 +24,7 @@ function labelIdx(n, max = 7) {
  * Bar chart with optional goal / floor lines and average line.
  * points: [{date, value, logged?}]
  */
-export function barChart(points, { goal = null, floor = null, avg = null, color = 'var(--kcal)', height = 150, unit = '', dayKeys = false } = {}) {
+export function barChart(points, { goal = null, floor = null, avg = null, color = 'var(--kcal)', height = 150, unit = '', dayKeys = false, hit = '' } = {}) {
   const W = 340, H = height, L = 34, R = 6, T = 8, B = 20;
   const n = points.length;
   const maxV = niceMax(Math.max(goal || 0, floor || 0, ...points.map(p => p.value || 0)) * 1.05);
@@ -47,6 +47,7 @@ export function barChart(points, { goal = null, floor = null, avg = null, color 
   refs.sort((a, b) => a.y - b.y);
   for (let i = 1; i < refs.length; i++) if (refs[i].y - refs[i - 1].y < 10) refs[i].y = refs[i - 1].y + 10;
   for (const r of refs) s += `<line class="${r.cls}" x1="${L}" x2="${W - R}" y1="${y(r.v)}" y2="${y(r.v)}"/>`;
+  if (hit) points.forEach((p, i) => { s += `<rect class="dayhit" data-act="${hit}" data-date="${esc(p.date)}" x="${L + i * (iw / Math.max(n, 1))}" y="0" width="${iw / Math.max(n, 1)}" height="${H}" fill="transparent"/>`; });
   if (dayKeys) points.forEach((p, i) => { if (!p.future) s += `<rect class="dayhit" data-act="dayPop" data-date="${esc(p.date)}" x="${L + i * (iw / Math.max(n, 1))}" y="0" width="${iw / Math.max(n, 1)}" height="${H}" fill="transparent"/>`; });
   return s + '</svg>';
 }
@@ -77,7 +78,7 @@ export function groupedBars(points, keys, { height = 150, dayKeys = false } = {}
 }
 
 /** Stacked bars, values are arrays aligned with keys (e.g. HR zones). labels optional. */
-export function stackedBars(points, keys, { height = 150, unit = '' } = {}) {
+export function stackedBars(points, keys, { height = 150, unit = '', hit = '' } = {}) {
   const W = 340, H = height, L = 34, R = 6, T = 8, B = 20;
   const n = points.length;
   const totals = points.map(p => keys.reduce((a, k, j) => a + (p.values[j] || 0), 0));
@@ -96,6 +97,7 @@ export function stackedBars(points, keys, { height = 150, unit = '' } = {}) {
     });
     s += `<text class="ax" x="${cx}" y="${H - 5}" text-anchor="middle">${esc(p.short || '')}</text>`;
   });
+  if (hit) points.forEach((p, i) => { if (p.date) s += `<rect class="dayhit" data-act="${hit}" data-date="${esc(p.date)}" x="${L + i * (iw / Math.max(n, 1))}" y="0" width="${iw / Math.max(n, 1)}" height="${H}" fill="transparent"/>`; });
   return s + '</svg>';
 }
 
@@ -120,7 +122,7 @@ export function lineChart(points, { height = 160, color = 'var(--kcal)', trendCo
   if (trendPts.length > 1) s += `<polyline class="trend" points="${trendPts.join(' ')}" fill="none" stroke="${trendColor}" stroke-width="2.2" stroke-linejoin="round"/>`;
   points.forEach((p, i) => {
     if (p.value != null) s += `<circle cx="${x(i)}" cy="${y(p.value)}" r="${n > 60 ? 1.8 : 3}" fill="${color}" opacity="0.75"><title>${esc(mdDate(p.date))}: ${p.value}${unit}${p.trend != null ? ` (trend ${p.trend.toFixed(digits)})` : ''}</title></circle>`;
-    if (labs.has(i)) s += `<text class="ax" x="${x(i)}" y="${H - 5}" text-anchor="middle">${mdDate(p.date)}</text>`;
+    if (labs.has(i)) s += `<text class="ax" x="${x(i)}" y="${H - 5}" text-anchor="${i === n - 1 && n > 1 ? 'end' : 'middle'}">${mdDate(p.date)}</text>`;
   });
   return s + '</svg>';
 }
