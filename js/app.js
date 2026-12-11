@@ -1678,7 +1678,11 @@ async function syncInbox({ quiet = false, force = false } = {}) {
       if (htext) {
         const h = JSON.parse(htext);
         const hr = F.applyHistory(S, h, C.setWeight);
-        if (hr.applied) { res.history = hr; save(); }
+        if (hr.applied) {
+          // The replace step above clears replaced dates, including assistant entries sent after the snapshot; put those back.
+          try { SYNC.replayInboxAfterHistory(S, SYNC.parseInbox(text), h, { applyOps: F.applyOps }); } catch (e) { console.warn('history replay', e); }
+          res.history = hr; save();
+        }
       }
     } catch (e) { console.warn('history import', e); }
     lastSync = Date.now();

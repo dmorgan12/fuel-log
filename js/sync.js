@@ -2,7 +2,7 @@
 // The inbox is a secret GitHub gist with a fuel-inbox.json file:
 //   { "version": 1, "payloads": [ { id, createdAt, date, meal, items: [...] }, ... ] }
 // (a bare array of payloads is also accepted)
-import { normalizePayload, applyPayload, isDateKey, dateKey } from './core.js';
+import { normalizePayload, applyPayload, isDateKey, dateKey, getDay, uid } from './core.js';
 
 export const INBOX_FILE = 'fuel-inbox.json';
 export const KEEP_DAYS = 30;
@@ -119,4 +119,60 @@ export async function fetchHistory(gistId, { bust = Date.now() } = {}) {
   } catch {
     return rawText;
   }
+}
+
+/**
+ * History `replace` clears a date's food/exercise, which also drops assistant inbox entries for that date
+ * that were sent after the history snapshot (e.g. food logged late in the evening). Call this right after a
+ * history import: it re-applies, in createdAt order, the inbox payloads that touch those replaced dates and
+ * were created after the snapshot. Snapshot time = history.createdAt (no replay if the history has none).
+ * Only food/exercise on the replaced dates (and food/exercise delete/update ops on them) are re-applied, and
+ * items from a payload already present on that day are not added twice, so this is idempotent.
+ */
+export function replayInboxAfterHistory(state, payloads, history, { today = dateKey(), applyOps = null } = {}) {
+  const res = { replayed: 0, addedItems: 0 };
+  const rep = history?.replace || {};
+  const foodDates = new Set(rep.foodDates || []);
+  const exDates = new Set(rep.exerciseDates || []);
+  if (!foodDates.size && !exDates.size) return res;
+  const snap = Date.parse(history?.createdAt || '');
+  if (!Number.isFinite(snap)) return res;
+  const sorted = [...payloads].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  for (const p of sorted) {
+    if (!p.id || typeof p.id !== 'string') continue;
+    const t = Date.parse(p.createdAt || '');
+    if (!Number.isFinite(t) || t <= snap) continue;
+    let norm;
+    try { norm = normalizePayload(p, { today }); } catch { continue; }
+    let touched = false;
+    if (applyOps && norm.ops) {
+      // Selectors carry their date as `date` (deletes) or inside `match` (updates, handled by caller).
+      const onReplaced = (sel) => (sel.type === 'food' && foodDates.has(sel.date)) || (sel.type === 'exercise' && exDates.has(sel.date));
+      const ops = { deletes: (norm.ops.deletes || []).filter(onReplaced), updates: (norm.ops.updates || []).filter(u => onReplaced(u.match || {})) };
+      // A bare {type:'food', date} delete means "clear this day's food". Do it directly, because applyOps skips
+      // selectors that match more than 25 records and a replaced day can hold more than that.
+      const bare = [], rest = [];
+      for (const sel of ops.deletes) ((sel.type === 'food' || sel.type === 'exercise') && !sel.id && sel.name == null && sel.title == null && sel.meal == null && sel.kcal == null ? bare : rest).push(sel);
+      for (const sel of bare) { const day = state.days?.[sel.date]; if (day) { const key = sel.type === 'food' ? 'entries' : 'exercise'; day[key] = []; } touched = true; }
+      if (rest.length || ops.updates.length) { const r = applyOps(state, { deletes: rest, updates: ops.updates }); res.addedItems += r.deleted + r.updated; touched = true; }
+    }
+    for (const g of norm.groups) {
+      if (foodDates.has(g.date) && g.items.length) {
+        const day = getDay(state, g.date);
+        if (!day.entries.some(e => e.syncId === p.id)) {
+          for (const it of g.items) { day.entries.push({ id: uid('e'), ...it, synced: true, syncId: p.id }); res.addedItems++; }
+        }
+        touched = true;
+      }
+      if (exDates.has(g.date) && g.exercise.length) {
+        const day = getDay(state, g.date);
+        if (!day.exercise.some(e => e.syncId === p.id)) {
+          for (const x of g.exercise) { day.exercise.push({ id: uid('x'), ...x, syncId: p.id }); res.addedItems++; }
+        }
+        touched = true;
+      }
+    }
+    if (touched) res.replayed++;
+  }
+  return res;
 }

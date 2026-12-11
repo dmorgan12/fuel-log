@@ -154,7 +154,7 @@ The same private gist can hold a second file, `fuel-history.json`. On sync (open
   "lifts": [ { "date": "2026-12-07", "name": "Barbell front squat", "weight": 135, "reps": 8, "sets": 4 } ],
   "replace": { "foodDates": ["2026-12-08"], "exerciseDates": ["2026-12-08"] } }
 ```
-On `replace` dates the day's existing food (or exercise) is cleared before the import's entries are added, so earlier assistant entries for those dates don't double up. The gist inbox's 30-day pruning is by `createdAt` (when the payload was added), not by diary date, so old diary dates are not dropped. Because the repo is public, history files never go in the repo.
+On `replace` dates the day's existing food (or exercise) is cleared before the import's entries are added, so earlier assistant entries for those dates don't double up. That clearing also removes assistant entries for those dates that were sent **after** the snapshot. So a history file can carry `createdAt` (the snapshot time, ISO UTC): right after the import, the app re-applies, in `createdAt` order, the inbox payloads created after that time that add food/exercise to (or delete/update food/exercise on) the replaced dates. Items already on the day from the same payload are not added twice. Without `createdAt` there is no replay. (Added in SW v12, after the Dec 8 evening entries were wiped by the `mfp-history-2026-12-08` replace.) The gist inbox's 30-day pruning is by `createdAt` (when the payload was added), not by diary date, so old diary dates are not dropped. Because the repo is public, history files never go in the repo.
 
 ### Corrections (additive `replace` keys)
 
